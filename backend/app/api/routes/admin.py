@@ -1,13 +1,16 @@
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes.auth import require_role
+from app.core.audit import log_event_async
 from app.db.engine import get_db
-from app.db.models import Alert, Appointment, Message
+from app.db.models import Alert, Appointment, AuditLog, Message
 from app.db.models import Session as DBSession
 from app.db.models import User
+from app.services.escalation import sse_event_stream, subscribe
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -70,7 +73,7 @@ class RoleUpdate(BaseModel):
 async def update_role(
     user_id: str,
     body: RoleUpdate,
-    _: User = Depends(require_role("admin")),
+    current_user: User = Depends(require_role("admin")),
     db: AsyncSession = Depends(get_db),
 ):
     if body.role not in ("user", "therapist", "admin"):
@@ -79,7 +82,12 @@ async def update_role(
     user   = result.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    old_role = user.role
     user.role = body.role
+    await log_event_async(
+        db, "ROLE_CHANGED", current_user.id, current_user.role,
+        target_id=user.id, detail={"from": old_role, "to": body.role},
+    )
     await db.commit()
     return {"status": "updated", "role": body.role}
 
@@ -87,7 +95,7 @@ async def update_role(
 @router.patch("/users/{user_id}/toggle")
 async def toggle_active(
     user_id: str,
-    _: User = Depends(require_role("admin")),
+    current_user: User = Depends(require_role("admin")),
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.execute(select(User).where(User.id == user_id))
@@ -95,6 +103,10 @@ async def toggle_active(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     user.is_active = not user.is_active
+    await log_event_async(
+        db, "USER_TOGGLED", current_user.id, current_user.role,
+        target_id=user.id, detail={"is_active": user.is_active},
+    )
     await db.commit()
     return {"is_active": user.is_active}
 
@@ -107,21 +119,23 @@ async def list_alerts(
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.execute(
-        select(Alert).order_by(Alert.created_at.desc()).limit(50)
+        select(Alert, User)
+        .outerjoin(User, Alert.user_id == User.id)
+        .order_by(Alert.created_at.desc())
+        .limit(50)
     )
-    alerts = result.scalars().all()
-    out = []
-    for a in alerts:
-        u = (await db.execute(select(User).where(User.id == a.user_id))).scalar_one_or_none()
-        out.append({
+    rows = result.all()
+    return [
+        {
             "id":              a.id,
             "user":            {"id": u.id, "name": u.full_name, "email": u.email} if u else None,
             "level":           a.level,
             "message":         a.message,
             "is_acknowledged": a.is_acknowledged,
             "created_at":      a.created_at.isoformat(),
-        })
-    return out
+        }
+        for a, u in rows
+    ]
 
 
 @router.patch("/alerts/{alert_id}/acknowledge")
@@ -136,8 +150,49 @@ async def acknowledge_alert(
         raise HTTPException(status_code=404, detail="Alert not found")
     alert.is_acknowledged = True
     alert.acknowledged_by = current_user.id
+    await log_event_async(
+        db, "ALERT_ACKNOWLEDGED", current_user.id, current_user.role,
+        target_id=alert.id, detail={"level": alert.level},
+    )
     await db.commit()
     return {"status": "acknowledged"}
+
+
+@router.get("/alerts/stream")
+async def stream_alerts(
+    _: User = Depends(require_role("admin", "therapist")),
+):
+    """Real-time Server-Sent Events stream for crisis alerts."""
+    q = subscribe()
+    return StreamingResponse(
+        sse_event_stream(q),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.get("/audit-logs")
+async def list_audit_logs(
+    limit: int = 100,
+    _: User = Depends(require_role("admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    safe_limit = max(1, min(limit, 500))
+    rows = (await db.execute(
+        select(AuditLog).order_by(AuditLog.ts.desc()).limit(safe_limit)
+    )).scalars().all()
+    return [
+        {
+            "id": r.id,
+            "ts": r.ts.isoformat(),
+            "action": r.action,
+            "user_id": r.user_id,
+            "role": r.role,
+            "target_id": r.target_id,
+            "detail": r.detail,
+        }
+        for r in rows
+    ]
 
 
 # ── Patients (for therapist view) ──────────────────────────────
@@ -147,40 +202,58 @@ async def get_patients(
     _: User = Depends(require_role("admin", "therapist")),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(
+    users = (await db.execute(
         select(User).where(User.role == "user", User.is_active == True)
+    )).scalars().all()
+    if not users:
+        return []
+
+    user_ids = [u.id for u in users]
+
+    # Single query for message counts per user
+    msg_counts_rows = (await db.execute(
+        select(DBSession.user_id, func.count(Message.id))
+        .join(Message, Message.session_id == DBSession.id)
+        .where(DBSession.user_id.in_(user_ids))
+        .group_by(DBSession.user_id)
+    )).all()
+    msg_counts = {uid: count for uid, count in msg_counts_rows}
+
+    # Single query for latest session per user
+    latest_subq = (
+        select(
+            DBSession.user_id,
+            func.max(DBSession.created_at).label("max_created"),
+        )
+        .where(DBSession.user_id.in_(user_ids))
+        .group_by(DBSession.user_id)
+        .subquery()
     )
-    users = result.scalars().all()
-    out: list[dict] = []
-    for u in users:
-        latest = (await db.execute(
-            select(DBSession)
-            .where(DBSession.user_id == u.id)
-            .order_by(DBSession.created_at.desc())
-            .limit(1)
-        )).scalar_one_or_none()
+    latest_rows = (await db.execute(
+        select(DBSession).join(
+            latest_subq,
+            (DBSession.user_id == latest_subq.c.user_id)
+            & (DBSession.created_at == latest_subq.c.max_created),
+        )
+    )).scalars().all()
+    latest_by_user = {s.user_id: s for s in latest_rows}
 
-        msg_count = (await db.execute(
-            select(func.count(Message.id))
-            .join(DBSession, Message.session_id == DBSession.id)
-            .where(DBSession.user_id == u.id)
-        )).scalar() or 0
-
-        out.append({
-            "id":         u.id,
-            "full_name":  u.full_name,
-            "email":      u.email,
-            "created_at": u.created_at.isoformat(),
-            "last_login": u.last_login.isoformat() if u.last_login else None,
-            "risk_label": latest.risk_label if latest else "Neutral",
-            "escalation": latest.escalation_level if latest else "Low",
-            "msg_count":  msg_count,
-            # Intake info for doctor
-            "intake_completed":       u.intake_completed,
-            "intake_primary_concerns":u.intake_primary_concerns or [],
-            "intake_share_with_doctor": u.intake_share_with_doctor,
-            "intake_share_sessions":    u.intake_share_sessions,
-            "intake_share_risk_scores": u.intake_share_risk_scores,
+    return [
+        {
+            "id":                        u.id,
+            "full_name":                 u.full_name,
+            "email":                     u.email,
+            "created_at":                u.created_at.isoformat(),
+            "last_login":                u.last_login.isoformat() if u.last_login else None,
+            "risk_label":                latest_by_user[u.id].risk_label if u.id in latest_by_user else "Neutral",
+            "escalation":                latest_by_user[u.id].escalation_level if u.id in latest_by_user else "Low",
+            "msg_count":                 msg_counts.get(u.id, 0),
+            "intake_completed":          u.intake_completed,
+            "intake_primary_concerns":   u.intake_primary_concerns or [],
+            "intake_share_with_doctor":  u.intake_share_with_doctor,
+            "intake_share_sessions":     u.intake_share_sessions,
+            "intake_share_risk_scores":  u.intake_share_risk_scores,
             "intake_describe_situation": u.intake_describe_situation if u.intake_share_with_doctor else None,
-        })
-    return out
+        }
+        for u in users
+    ]

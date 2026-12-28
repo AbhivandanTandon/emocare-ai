@@ -1,8 +1,7 @@
-import base64
-import hashlib
-import json
+import asyncio
+import uuid
+from typing import Optional
 
-from cryptography.fernet import Fernet
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from sqlalchemy import func, select
@@ -14,17 +13,22 @@ from app.core.security import decrypt_message
 from app.db.engine import get_db
 from app.db.models import Message, Session as DBSession, User
 from app.ml.audio_inference import process_audio_bytes
+from app.ml.model_loader import models_ready
 from app.services.chat_service import process_message
+from app.services.storage import delete_audio, load_audio, store_audio
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
-
-def _audio_fernet(user_id: str) -> Fernet:
-    """Derive a per-user Fernet key for audio encryption."""
-    raw = hashlib.sha256(
-        f"audio:{settings.ENCRYPTION_KEY}:{user_id}".encode()
-    ).digest()
-    return Fernet(base64.urlsafe_b64encode(raw))
+ALLOWED_AUDIO_TYPES = {
+    "audio/webm",
+    "audio/mp4",
+    "audio/x-m4a",
+    "audio/wav",
+    "audio/x-wav",
+    "audio/mpeg",
+    "audio/ogg",
+    "application/octet-stream",
+}
 
 
 # ── Send message ───────────────────────────────────────────────
@@ -32,48 +36,92 @@ def _audio_fernet(user_id: str) -> Fernet:
 @router.post("/message")
 async def send_message(
     text: str = Form(...),
-    audio: UploadFile = File(None),
-    conversation_history: str = Form(default="[]"),
-    session_id: str = Form(default=None),
+    audio: Optional[UploadFile] = File(None),
+    session_id: Optional[str] = Form(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     if not current_user.consent_model:
-        raise HTTPException(status_code=403, detail="Model consent required.")
+        raise HTTPException(status_code=403, detail="Model consent required. Please complete intake.")
 
-    history         = json.loads(conversation_history)
-    audio_array     = None
-    transcript      = None
-    encrypted_audio = None
+    if not settings.ML_SERVICE_URL and not models_ready():
+        raise HTTPException(
+            status_code=503,
+            detail="ML models are still loading. Please retry in a few seconds.",
+            headers={"Retry-After": "5"},
+        )
+
+    if len(text) > settings.MAX_TEXT_LENGTH:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Message exceeds maximum length of {settings.MAX_TEXT_LENGTH} characters.",
+        )
+
+    audio_array      = None
+    transcript       = None
+    encrypted_audio  = None
+    audio_object_key = None
+    audio_mime_type  = None
+    user_message_id  = str(uuid.uuid4())
 
     if audio:
-        audio_bytes = await audio.read()
+        content_type = (audio.content_type or "").split(";")[0].strip().lower()
+        if content_type and content_type not in ALLOWED_AUDIO_TYPES:
+            raise HTTPException(status_code=400, detail="Unsupported audio format.")
 
-        # Encrypt audio — stored in DB, never on disk
-        fernet          = _audio_fernet(current_user.id)
-        encrypted_audio = fernet.encrypt(audio_bytes).decode()
+        audio_bytes = await audio.read(settings.MAX_AUDIO_BYTES + 1)
+        if not audio_bytes:
+            raise HTTPException(status_code=400, detail="Uploaded audio file is empty.")
+        if len(audio_bytes) > settings.MAX_AUDIO_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Audio file exceeds {settings.MAX_AUDIO_BYTES // (1024 * 1024)} MB limit.",
+            )
 
-        # Run ASR + audio model inference
-        audio_array, _, transcript = process_audio_bytes(audio_bytes)
+        audio_mime_type = content_type if content_type and content_type != "application/octet-stream" else "audio/webm"
+
+        # Run ASR + audio model inference off the event loop before storing
+        try:
+            audio_array, _, transcript = await asyncio.to_thread(process_audio_bytes, audio_bytes)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        audio_object_key, encrypted_audio = await store_audio(
+            current_user.id,
+            user_message_id,
+            audio_bytes,
+            content_type=audio_mime_type,
+        )
 
         # Use transcript as text if no text was sent
         if not text.strip() or text == "[Audio message]":
             text = transcript or "[Audio message]"
 
-    result = await process_message(
-        db=db,
-        user_id=current_user.id,
-        text=text,
-        audio_array=audio_array,
-        transcript=transcript,
-        conversation_history=history,
-        existing_session_id=session_id,
-        encrypted_audio=encrypted_audio,
-    )
+    if not text.strip():
+        raise HTTPException(status_code=400, detail="Message text cannot be empty.")
+
+    try:
+        result = await process_message(
+            db=db,
+            user_id=current_user.id,
+            text=text,
+            audio_array=audio_array,
+            transcript=transcript,
+            existing_session_id=session_id,
+            encrypted_audio=encrypted_audio,
+            audio_object_key=audio_object_key,
+            audio_mime_type=audio_mime_type,
+            user_message_id=user_message_id,
+        )
+    except Exception:
+        # Avoid orphaned S3 objects if DB write or inference fails
+        await delete_audio(audio_object_key)
+        raise
+
     return result
 
 
-# ── Serve audio — decrypt from DB, never from disk ────────────
+# ── Serve audio — decrypt from S3 or DB ────────────────────────
 
 @router.get("/audio/{message_id}")
 async def get_audio(
@@ -81,82 +129,99 @@ async def get_audio(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    # Fetch message
-    result = await db.execute(
-        select(Message).where(Message.id == message_id)
-    )
-    message = result.scalar_one_or_none()
-    if not message:
+    row = (await db.execute(
+        select(Message, DBSession)
+        .join(DBSession, Message.session_id == DBSession.id)
+        .where(Message.id == message_id)
+    )).first()
+    if not row:
         raise HTTPException(status_code=404, detail="Message not found")
 
-    # Verify ownership via session
-    session_result = await db.execute(
-        select(DBSession).where(
-            DBSession.id == message.session_id,
-            DBSession.user_id == current_user.id,
-        )
-    )
-    if not session_result.scalar_one_or_none():
+    message, session = row
+    if session.user_id != current_user.id:
         raise HTTPException(status_code=403, detail="Access denied")
 
-    # Check audio exists
-    if not message.audio_data:
+    if not message.audio_data and not message.audio_object_key:
         raise HTTPException(status_code=404, detail="No audio for this message")
 
-    # Decrypt and return
     try:
-        fernet      = _audio_fernet(current_user.id)
-        audio_bytes = fernet.decrypt(message.audio_data.encode())
+        audio_bytes = await load_audio(
+            current_user.id,
+            message.audio_object_key,
+            message.audio_data,
+        )
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="No audio for this message")
     except Exception:
         raise HTTPException(status_code=500, detail="Audio decryption failed")
 
+    mime = message.audio_mime_type or "audio/webm"
+    ext = "m4a" if "mp4" in mime or "m4a" in mime else "webm"
     return Response(
         content=audio_bytes,
-        media_type="audio/webm",
+        media_type=mime,
         headers={
-            "Content-Disposition": f"inline; filename=message_{message_id}.webm",
+            "Content-Disposition": f"inline; filename=message_{message_id}.{ext}",
             "Cache-Control": "no-store",
         },
     )
 
 
-# ── List sessions ──────────────────────────────────────────────
+# ── List sessions (no N+1) ─────────────────────────────────────
 
 @router.get("/sessions")
 async def list_sessions(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(
+    sessions = (await db.execute(
         select(DBSession)
         .where(DBSession.user_id == current_user.id)
         .order_by(DBSession.created_at.desc())
         .limit(50)
+    )).scalars().all()
+    if not sessions:
+        return []
+
+    session_ids = [s.id for s in sessions]
+
+    # Single query for message counts
+    count_rows = (await db.execute(
+        select(Message.session_id, func.count(Message.id))
+        .where(Message.session_id.in_(session_ids))
+        .group_by(Message.session_id)
+    )).all()
+    counts = {sid: cnt for sid, cnt in count_rows}
+
+    # Single query for first user message per session
+    first_subq = (
+        select(
+            Message.session_id,
+            func.min(Message.created_at).label("min_created"),
+        )
+        .where(Message.session_id.in_(session_ids), Message.role == "user")
+        .group_by(Message.session_id)
+        .subquery()
     )
-    sessions = result.scalars().all()
+    first_rows = (await db.execute(
+        select(Message).join(
+            first_subq,
+            (Message.session_id == first_subq.c.session_id)
+            & (Message.created_at == first_subq.c.min_created),
+        )
+    )).scalars().all()
+    first_by_session = {m.session_id: m for m in first_rows}
 
     session_list = []
     for s in sessions:
-        # First user message as preview
-        first_msg_result = await db.execute(
-            select(Message)
-            .where(Message.session_id == s.id, Message.role == "user")
-            .order_by(Message.created_at.asc())
-            .limit(1)
-        )
-        first_msg = first_msg_result.scalar_one_or_none()
+        first_msg = first_by_session.get(s.id)
         preview = ""
         if first_msg:
             try:
                 decrypted = decrypt_message(first_msg.encrypted_content, current_user.id)
-                preview   = decrypted[:60] + ("..." if len(decrypted) > 60 else "")
+                preview = decrypted[:60] + ("..." if len(decrypted) > 60 else "")
             except Exception:
                 preview = "Conversation"
-
-        # Message count
-        msg_count = (await db.execute(
-            select(func.count(Message.id)).where(Message.session_id == s.id)
-        )).scalar() or 0
 
         session_list.append({
             "id":               s.id,
@@ -164,7 +229,7 @@ async def list_sessions(
             "risk_label":       s.risk_label,
             "escalation_level": s.escalation_level,
             "created_at":       s.created_at.isoformat(),
-            "message_count":    msg_count,
+            "message_count":    counts.get(s.id, 0),
             "is_escalated":     s.is_escalated,
         })
 
@@ -179,22 +244,20 @@ async def get_history(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(
+    session = (await db.execute(
         select(DBSession).where(
             DBSession.id == session_id,
             DBSession.user_id == current_user.id,
         )
-    )
-    session = result.scalar_one_or_none()
+    )).scalar_one_or_none()
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
 
-    msgs_result = await db.execute(
+    messages = (await db.execute(
         select(Message)
         .where(Message.session_id == session_id)
         .order_by(Message.created_at)
-    )
-    messages = msgs_result.scalars().all()
+    )).scalars().all()
 
     return {
         "session_id":       session_id,
@@ -203,21 +266,20 @@ async def get_history(
         "created_at":       session.created_at.isoformat(),
         "messages": [
             {
-                "id":            m.id,
-                "role":          m.role,
-                "content":       decrypt_message(m.encrypted_content, current_user.id),
-                "created_at":    m.created_at.isoformat(),
-                "prediction":    m.prediction_json,
-                "has_audio":     m.has_audio,
-                # Let frontend know audio is available without exposing the data
-                "audio_available": m.has_audio and m.audio_data is not None,
+                "id":              m.id,
+                "role":            m.role,
+                "content":         decrypt_message(m.encrypted_content, current_user.id),
+                "created_at":      m.created_at.isoformat(),
+                "prediction":      m.prediction_json,
+                "has_audio":       m.has_audio,
+                "audio_available": m.has_audio and (m.audio_data is not None or m.audio_object_key is not None),
             }
             for m in messages
         ],
     }
 
 
-# ── Delete session ─────────────────────────────────────────────
+# ── Delete session (cleans up external audio objects) ──────────
 
 @router.delete("/sessions/{session_id}")
 async def delete_session(
@@ -225,16 +287,26 @@ async def delete_session(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(
+    session = (await db.execute(
         select(DBSession).where(
             DBSession.id == session_id,
             DBSession.user_id == current_user.id,
         )
-    )
-    session = result.scalar_one_or_none()
+    )).scalar_one_or_none()
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
 
+    obj_keys = (await db.execute(
+        select(Message.audio_object_key).where(
+            Message.session_id == session_id,
+            Message.audio_object_key.is_not(None),
+        )
+    )).scalars().all()
+
     await db.delete(session)
     await db.commit()
+
+    for key in obj_keys:
+        await delete_audio(key)
+
     return {"status": "deleted"}

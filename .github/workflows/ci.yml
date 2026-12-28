@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    name: Backend Checks & Unit Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: postgresql+asyncpg://user:pass@localhost:5432/emocare_test
+      SECRET_KEY: ci-test-secret-key-do-not-use-in-production
+      ENCRYPTION_KEY: ci-test-encryption-key-do-not-use-in-production
+      ENVIRONMENT: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install lightweight test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest numpy scipy cryptography bcrypt python-jose[cryptography] pydantic-settings email-validator aiosmtplib certifi fastapi httpx sqlalchemy asyncpg greenlet alembic python-multipart
+      - name: Compile-check Python sources
+        run: python -m compileall -q app alembic
+      - name: Run unit tests
+        run: pytest -q tests
+
+  frontend:
+    name: Frontend Lint & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Lint
+        run: npm run lint
+      - name: Build
+        run: npm run build

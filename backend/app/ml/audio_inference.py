@@ -1,6 +1,7 @@
 import os
 import subprocess
 import tempfile
+import threading
 
 import librosa
 import numpy as np
@@ -10,39 +11,58 @@ from app.ml.model_loader import TRIAGE, get_audio_model, get_device
 
 SR = 16_000
 MAX_LEN = SR * 30
+FFMPEG_TIMEOUT_SECONDS = 30
 
 _asr_model = None
+_asr_lock = threading.Lock()
 
 
 def get_asr():
     global _asr_model
-    if _asr_model is None:
-        from faster_whisper import WhisperModel
-        _asr_model = WhisperModel("base", device="cpu", compute_type="int8")
+    if _asr_model is not None:
+        return _asr_model
+    with _asr_lock:
+        if _asr_model is None:
+            from faster_whisper import WhisperModel
+            _asr_model = WhisperModel("base", device="cpu", compute_type="int8")
     return _asr_model
 
 
+def _safe_remove(path: str) -> None:
+    try:
+        if path and os.path.exists(path):
+            os.remove(path)
+    except OSError:
+        pass
+
+
 def _decode_bytes_to_array(audio_bytes: bytes) -> np.ndarray:
-    with tempfile.NamedTemporaryFile(suffix=".webm", delete=False) as f:
-        f.write(audio_bytes)
-        tmp_in = f.name
+    tmp_in = ""
+    tmp_out = ""
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".bin", delete=False) as f:
+            f.write(audio_bytes)
+            tmp_in = f.name
 
-    tmp_out = tmp_in.replace(".webm", ".wav")
-    subprocess.run(
-        ["ffmpeg", "-y", "-i", tmp_in, "-acodec", "pcm_s16le",
-         "-ar", str(SR), "-ac", "1", tmp_out],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-
-    load_path = tmp_out if os.path.exists(tmp_out) else tmp_in
-    arr, _ = librosa.load(load_path, sr=SR, mono=True)
-
-    for p in [tmp_in, tmp_out]:
+        tmp_out = f"{tmp_in}.wav"
         try:
-            os.remove(p)
-        except Exception:
-            pass
+            subprocess.run(
+                ["ffmpeg", "-y", "-i", tmp_in, "-acodec", "pcm_s16le",
+                 "-ar", str(SR), "-ac", "1", tmp_out],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=True,
+                timeout=FFMPEG_TIMEOUT_SECONDS,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise ValueError("Audio decoding timed out") from exc
+        except subprocess.CalledProcessError as exc:
+            raise ValueError("Invalid or unsupported audio file") from exc
+
+        arr, _ = librosa.load(tmp_out, sr=SR, mono=True)
+    finally:
+        _safe_remove(tmp_in)
+        _safe_remove(tmp_out)
 
     arr, _ = librosa.effects.trim(arr, top_db=25)
     arr = arr[:MAX_LEN].astype(np.float32)
@@ -55,15 +75,15 @@ def _decode_bytes_to_array(audio_bytes: bytes) -> np.ndarray:
 def transcribe(audio_array: np.ndarray) -> str:
     import soundfile as sf
     model = get_asr()
-    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
-        sf.write(f.name, audio_array, SR)
-        tmp_path = f.name
-    segments, _ = model.transcribe(tmp_path, language="en")
+    tmp_path = ""
     try:
-        os.remove(tmp_path)
-    except Exception:
-        pass
-    return " ".join(s.text for s in segments).strip() or "[No speech detected]"
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
+            sf.write(f.name, audio_array, SR)
+            tmp_path = f.name
+        segments, _ = model.transcribe(tmp_path, language="en")
+        return " ".join(s.text for s in segments).strip() or "[No speech detected]"
+    finally:
+        _safe_remove(tmp_path)
 
 
 def run_audio_inference(audio_array: np.ndarray) -> dict:

@@ -13,6 +13,7 @@ const TABS = [
   { id: 'Alerts',       label: 'Alerts',         icon: '◉' },
   { id: 'Appointments', label: 'Appointments',   icon: '◷' },
   { id: 'Calendar',     label: 'Calendar',       icon: '▦' },
+  { id: 'Audit',        label: 'Audit Logs',     icon: '◎' },
 ];
 
 function StatCard({ label, value, color }) {
@@ -32,27 +33,44 @@ export default function AdminDashboard() {
   const [stats, setStats] = useState(null);
   const [users, setUsers] = useState([]);
   const [alerts, setAlerts]   = useState([]);
-  const [appts, setAppts]     = useState([]);
-  const [doctors, setDoctors] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [appts, setAppts]       = useState([]);
+  const [doctors, setDoctors]   = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [loading, setLoading]   = useState(true);
 
-  useEffect(() => { fetchAll(); }, []);
+  useEffect(() => {
+    fetchAll();
+    const base = import.meta.env.VITE_API_URL || '/api';
+    const es = new EventSource(`${base}/admin/alerts/stream`, { withCredentials: true });
+    es.addEventListener('crisis_alert', (evt) => {
+      try {
+        const alert = JSON.parse(evt.data);
+        setAlerts((prev) => [alert, ...prev]);
+        toast.error(`${alert.level} risk alert detected`, { duration: 8000 });
+      } catch {
+        // ignore malformed event payload
+      }
+    });
+    return () => es.close();
+  }, []);
 
   const fetchAll = async () => {
     setLoading(true);
     try {
-      const [s, u, a, ap, d] = await Promise.all([
+      const [s, u, a, ap, d, logs] = await Promise.all([
         API.get('/admin/stats'),
         API.get('/admin/users'),
         API.get('/admin/alerts'),
         API.get('/appointments/all'),
         API.get('/appointments/doctors'),
+        API.get('/admin/audit-logs'),
       ]);
       setStats(s.data);
       setUsers(u.data);
       setAlerts(a.data);
       setAppts(ap.data);
       setDoctors(d.data);
+      setAuditLogs(logs.data);
     } catch { toast.error('Failed to load dashboard'); }
     finally  { setLoading(false); }
   };
@@ -320,6 +338,41 @@ export default function AdminDashboard() {
                 {/* Calendar */}
                 {tab === 'Calendar' && (
                   <AppointmentCalendar appointments={appts} />
+                )}
+
+                {/* Audit Logs */}
+                {tab === 'Audit' && (
+                  <div className="dash-table-wrap">
+                    <table className="dash-table">
+                      <thead>
+                        <tr>
+                          <th>Timestamp</th>
+                          <th>Action</th>
+                          <th>Actor</th>
+                          <th>Target</th>
+                          <th>Details</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {auditLogs.map((log) => (
+                          <tr key={log.id}>
+                            <td className="td-date">{new Date(log.ts).toLocaleString()}</td>
+                            <td className="td-name">{log.action}</td>
+                            <td className="td-email">{log.role || '—'}</td>
+                            <td className="td-date">{log.target_id || '—'}</td>
+                            <td className="td-date">{JSON.stringify(log.detail || {})}</td>
+                          </tr>
+                        ))}
+                        {auditLogs.length === 0 && (
+                          <tr>
+                            <td colSpan={5}>
+                              <div className="dash-empty">No audit logs yet</div>
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
 
               </motion.div>

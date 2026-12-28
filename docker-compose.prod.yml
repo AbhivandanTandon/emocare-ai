@@ -1,0 +1,88 @@
+# Production-oriented multi-service topology:
+#   api        (stateless FastAPI web/API server, horizontally scalable)
+#   ml-service (isolated RoBERTa + WavLM + FAISS inference server)
+#   postgres   (primary relational store)
+#   redis      (distributed rate limiter + live alert pub/sub)
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-emocare}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-emocare_db}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-emocare} -d ${POSTGRES_DB:-emocare_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  ml-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.ml
+    restart: unless-stopped
+    environment:
+      TEXT_MODEL_PATH: models/text_model
+      AUDIO_MODEL_PATH: models/audio_model/wavlm_large_best.pt
+      KB_INDEX_PATH: knowledge_base/faiss_cbt.index
+      KB_META_PATH: knowledge_base/cbt_metadata.json
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/readyz"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8000:7860"
+    environment:
+      ENVIRONMENT: production
+      RUN_MIGRATIONS: "true"
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-emocare}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-emocare_db}
+      REDIS_URL: redis://redis:6379/0
+      ML_SERVICE_URL: http://ml-service:8001
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      COOKIE_SECURE: "true"
+      COOKIE_SAMESITE: lax
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-}
+      ESCALATION_WEBHOOK_URL: ${ESCALATION_WEBHOOK_URL:-}
+      ESCALATION_WEBHOOK_SECRET: ${ESCALATION_WEBHOOK_SECRET:-}
+      ADMIN_NOTIFICATION_EMAIL: ${ADMIN_NOTIFICATION_EMAIL:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ml-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:7860/api/readyz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pgdata:
+  redisdata:

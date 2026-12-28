@@ -2,6 +2,7 @@
 Singleton loader — models are loaded once at startup.
 """
 import logging
+import threading
 from pathlib import Path
 from typing import Optional
 
@@ -73,37 +74,49 @@ class SERModel(nn.Module):
 _text_model: Optional[AutoModelForSequenceClassification] = None
 _text_tokenizer: Optional[AutoTokenizer] = None
 _audio_model: Optional[SERModel] = None
+_load_lock = threading.Lock()
+_models_ready = False
 
 
 def load_models():
-    global _text_model, _text_tokenizer, _audio_model
+    global _text_model, _text_tokenizer, _audio_model, _models_ready
 
-    text_path = settings.text_model_full_path
-    audio_path = settings.audio_model_full_path
+    with _load_lock:
+        if _models_ready:
+            return
 
-    logger.info("Loading text model from %s", text_path)
-    _text_tokenizer = AutoTokenizer.from_pretrained(str(text_path))
-    _text_model = AutoModelForSequenceClassification.from_pretrained(
-        str(text_path)
-    ).to(DEVICE)
-    _text_model.eval()
-    logger.info("Text model (RoBERTa) ready on %s", DEVICE)
+        text_path = settings.text_model_full_path
+        audio_path = settings.audio_model_full_path
 
-    logger.info("Loading audio model from %s", audio_path)
-    if not Path(audio_path).exists():
-        logger.warning("Audio model checkpoint not found at %s — audio classification disabled", audio_path)
-        _audio_model = None
-        return
+        logger.info("Loading text model from %s", text_path)
+        _text_tokenizer = AutoTokenizer.from_pretrained(str(text_path))
+        _text_model = AutoModelForSequenceClassification.from_pretrained(
+            str(text_path)
+        ).to(DEVICE)
+        _text_model.eval()
+        logger.info("Text model (RoBERTa) ready on %s", DEVICE)
 
-    bb = WavLMModel.from_pretrained("microsoft/wavlm-large")
-    _audio_model = SERModel(bb, 1024).to(DEVICE)
-    ckpt = torch.load(str(audio_path), map_location=DEVICE, weights_only=False)
-    _audio_model.load_state_dict(ckpt["state"])
-    _audio_model.eval()
-    logger.info(
-        "Audio model (WavLM-Large) ready — F1=%.2f%%",
-        ckpt.get("f1", 0) * 100,
-    )
+        logger.info("Loading audio model from %s", audio_path)
+        if not Path(audio_path).exists():
+            logger.warning("Audio model checkpoint not found at %s — audio classification disabled", audio_path)
+            _audio_model = None
+            _models_ready = True
+            return
+
+        bb = WavLMModel.from_pretrained("microsoft/wavlm-large")
+        _audio_model = SERModel(bb, 1024).to(DEVICE)
+        ckpt = torch.load(str(audio_path), map_location=DEVICE, weights_only=False)
+        _audio_model.load_state_dict(ckpt["state"])
+        _audio_model.eval()
+        _models_ready = True
+        logger.info(
+            "Audio model (WavLM-Large) ready — F1=%.2f%%",
+            ckpt.get("f1", 0) * 100,
+        )
+
+
+def models_ready() -> bool:
+    return _models_ready and _text_model is not None and _text_tokenizer is not None
 
 
 def get_text_model():

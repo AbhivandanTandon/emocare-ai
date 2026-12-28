@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import (
-    Boolean, DateTime, Float, ForeignKey,
+    Boolean, DateTime, Float, ForeignKey, Index, Integer,
     String, Text, JSON, Enum as SAEnum
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -52,6 +52,9 @@ class User(Base):
 
 class Session(Base):
     __tablename__ = "sessions"
+    __table_args__ = (
+        Index("ix_sessions_user_created", "user_id", "created_at"),
+    )
 
     id: Mapped[str]       = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str]  = mapped_column(ForeignKey("users.id"), index=True)
@@ -70,6 +73,9 @@ class Session(Base):
 
 class Message(Base):
     __tablename__ = "messages"
+    __table_args__ = (
+        Index("ix_messages_session_created", "session_id", "created_at"),
+    )
 
     id: Mapped[str]         = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     session_id: Mapped[str] = mapped_column(ForeignKey("sessions.id"), index=True)
@@ -77,8 +83,11 @@ class Message(Base):
     encrypted_content: Mapped[str] = mapped_column(Text, nullable=False)
     has_audio: Mapped[bool]        = mapped_column(Boolean, default=False)
 
-    # Encrypted audio stored in DB — no filesystem
+    # Encrypted audio stored either in S3-compatible object storage (audio_object_key)
+    # or inline in DB (audio_data) when S3_BUCKET is not configured.
     audio_data: Mapped[str]        = mapped_column(Text, nullable=True)
+    audio_object_key: Mapped[str]  = mapped_column(String(512), nullable=True)
+    audio_mime_type: Mapped[str]   = mapped_column(String(100), nullable=True)
 
     prediction_json: Mapped[dict]  = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime]   = mapped_column(DateTime(timezone=True), default=_now)
@@ -88,6 +97,9 @@ class Message(Base):
 
 class Alert(Base):
     __tablename__ = "alerts"
+    __table_args__ = (
+        Index("ix_alerts_ack_created", "is_acknowledged", "created_at"),
+    )
 
     id: Mapped[str]      = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
@@ -101,8 +113,29 @@ class Alert(Base):
     user: Mapped["User"] = relationship(back_populates="alerts")
 
 
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+    __table_args__ = (
+        Index("ix_audit_logs_ts", "ts"),
+        Index("ix_audit_logs_action_ts", "action", "ts"),
+    )
+
+    id: Mapped[int]        = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ts: Mapped[datetime]   = mapped_column(DateTime(timezone=True), default=_now)
+    action: Mapped[str]    = mapped_column(String(100), nullable=False)
+    user_id: Mapped[str]   = mapped_column(String(36), nullable=True)
+    role: Mapped[str]      = mapped_column(String(20), nullable=True)
+    target_id: Mapped[str] = mapped_column(String(36), nullable=True)
+    ip: Mapped[str]        = mapped_column(String(50), nullable=True)
+    detail: Mapped[dict]   = mapped_column(JSON, default=dict)
+
+
 class Appointment(Base):
     __tablename__ = "appointments"
+    __table_args__ = (
+        Index("ix_appointments_therapist_sched", "therapist_id", "scheduled_at"),
+        Index("ix_appointments_user_sched", "user_id", "scheduled_at"),
+    )
 
     id: Mapped[str]         = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str]    = mapped_column(ForeignKey("users.id"), index=True)

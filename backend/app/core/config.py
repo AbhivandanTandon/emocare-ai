@@ -15,6 +15,11 @@ class Settings(BaseSettings):
     KB_META_PATH:     str = "knowledge_base/cbt_metadata.json"
 
     GROQ_API_KEY: str = ""
+    GROQ_MODEL: str = "qwen/qwen3.8-27b"
+    GROQ_TIMEOUT_SECONDS: float = 20.0
+
+    MAX_AUDIO_BYTES: int = 10 * 1024 * 1024  # 10 MB
+    MAX_TEXT_LENGTH: int = 8000
 
     MAIL_USERNAME: str = ""
     MAIL_PASSWORD: str = ""
@@ -24,6 +29,19 @@ class Settings(BaseSettings):
     FRONTEND_URL:  str = "http://localhost:3000"
 
     ENVIRONMENT: str = "development"
+    REDIS_URL: str = ""
+    ADMIN_NOTIFICATION_EMAIL: str = ""
+    COOKIE_SECURE: bool = False
+    COOKIE_SAMESITE: str = "lax"
+    S3_BUCKET: str = ""
+    S3_REGION: str = "us-east-1"
+    S3_ENDPOINT_URL: str = ""
+    S3_KMS_KEY_ID: str = ""
+    MEETING_BASE_URL: str = ""
+    ML_SERVICE_URL: str = ""
+    ML_SERVICE_TIMEOUT_SECONDS: float = 30.0
+    ESCALATION_WEBHOOK_URL: str = ""
+    ESCALATION_WEBHOOK_SECRET: str = ""
 
     class Config:
         env_file = ".env"

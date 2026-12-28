@@ -45,10 +45,22 @@ async def init_db():
     async with engine.begin() as conn:
         from app.db import models  # noqa — ensures models are registered
         await conn.run_sync(Base.metadata.create_all)
-        # Add scheduled_display column if it doesn't exist (for existing DBs)
+        # Backfill columns for existing pre-Alembic databases
         await conn.execute(
             text(
                 "ALTER TABLE appointments ADD COLUMN IF NOT EXISTS "
                 "scheduled_display VARCHAR(100)"
+            )
+        )
+        await conn.execute(
+            text(
+                "ALTER TABLE messages ADD COLUMN IF NOT EXISTS "
+                "audio_object_key VARCHAR(512)"
+            )
+        )
+        await conn.execute(
+            text(
+                "ALTER TABLE messages ADD COLUMN IF NOT EXISTS "
+                "audio_mime_type VARCHAR(100)"
             )
         )

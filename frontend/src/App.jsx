@@ -1,71 +1,108 @@
-import React from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
+import API from './api/client';
+import ErrorBoundary from './components/ErrorBoundary';
 import { useAuthStore } from './store/authStore';
-import Login           from './pages/Login';
-import Register        from './pages/Register';
-import Chat            from './pages/Chat';
-import IntakeForm      from './pages/IntakeForm';
-import AdminDashboard  from './pages/AdminDashboard';
-import DoctorDashboard from './pages/DoctorDashboard';
+import Login from './pages/Login';
+import Register from './pages/Register';
+
+const Chat = lazy(() => import('./pages/Chat'));
+const IntakeForm = lazy(() => import('./pages/IntakeForm'));
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
+const DoctorDashboard = lazy(() => import('./pages/DoctorDashboard'));
+
+function PageFallback() {
+  return (
+    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh' }}>
+      <div className="dots"><span /><span /><span /></div>
+    </div>
+  );
+}
 
 function Guard({ children, roles }) {
-  const { user, token } = useAuthStore();
-  if (!token || !user) return <Navigate to="/login" replace />;
+  const { user } = useAuthStore();
+  if (!user) return <Navigate to="/login" replace />;
   if (roles && !roles.includes(user.role)) {
-    return <Navigate to={
-      user.role === 'admin' ? '/admin' :
-      user.role === 'therapist' ? '/therapist' : '/chat'
-    } replace />;
+    return (
+      <Navigate
+        to={
+          user.role === 'admin' ? '/admin' :
+          user.role === 'therapist' ? '/therapist' : '/chat'
+        }
+        replace
+      />
+    );
   }
   return children;
 }
 
 export default function App() {
-  const { user, token } = useAuthStore();
+  const { user, login, clearUser } = useAuthStore();
 
-  const defaultRoute = !token ? '/login'
-    : user?.role === 'admin'     ? '/admin'
-    : user?.role === 'therapist' ? '/therapist'
+  // Verify HttpOnly session cookie on initial mount when a cached user profile exists
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    API.get('/auth/me')
+      .then(({ data }) => {
+        if (active) login(data);
+      })
+      .catch((err) => {
+        if (active && err.response?.status === 401) clearUser();
+      });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const defaultRoute = !user ? '/login'
+    : user.role === 'admin'     ? '/admin'
+    : user.role === 'therapist' ? '/therapist'
     : '/chat';
 
   return (
-    <BrowserRouter>
-      <Toaster
-        position="top-right"
-        toastOptions={{
-          style: {
-            background:   'var(--c00)',
-            color:        'var(--text-1)',
-            border:       '1px solid var(--border-2)',
-            borderRadius: '8px',
-            fontSize:     '14px',
-            boxShadow:    'var(--shadow-md)',
-          },
-        }}
-      />
-      <Routes>
-        {/* Public */}
-        <Route path="/login"    element={!token ? <Login />    : <Navigate to={defaultRoute} />} />
-        <Route path="/register" element={!token ? <Register /> : <Navigate to={defaultRoute} />} />
+    <ErrorBoundary>
+      <BrowserRouter>
+        <Toaster
+          position="top-right"
+          toastOptions={{
+            style: {
+              background:   'var(--c00)',
+              color:        'var(--text-1)',
+              border:       '1px solid var(--border-2)',
+              borderRadius: '8px',
+              fontSize:     '14px',
+              boxShadow:    'var(--shadow-md)',
+            },
+          }}
+        />
+        <Suspense fallback={<PageFallback />}>
+          <Routes>
+            {/* Public */}
+            <Route path="/login"    element={!user ? <Login />    : <Navigate to={defaultRoute} />} />
+            <Route path="/register" element={!user ? <Register /> : <Navigate to={defaultRoute} />} />
 
-        {/* User */}
-        <Route path="/intake" element={<Guard><IntakeForm /></Guard>} />
-        <Route path="/chat"   element={<Guard><Chat /></Guard>} />
+            {/* User */}
+            <Route path="/intake" element={<Guard><IntakeForm /></Guard>} />
+            <Route path="/chat"   element={<Guard><Chat /></Guard>} />
 
-        {/* Admin */}
-        <Route path="/admin" element={
-          <Guard roles={['admin']}><AdminDashboard /></Guard>
-        } />
+            {/* Admin */}
+            <Route path="/admin" element={
+              <Guard roles={['admin']}><AdminDashboard /></Guard>
+            } />
 
-        {/* Doctor */}
-        <Route path="/therapist" element={
-          <Guard roles={['therapist', 'admin']}><DoctorDashboard /></Guard>
-        } />
+            {/* Doctor */}
+            <Route path="/therapist" element={
+              <Guard roles={['therapist', 'admin']}><DoctorDashboard /></Guard>
+            } />
 
-        {/* Catch-all */}
-        <Route path="*" element={<Navigate to={defaultRoute} replace />} />
-      </Routes>
-    </BrowserRouter>
+            {/* Catch-all */}
+            <Route path="*" element={<Navigate to={defaultRoute} replace />} />
+          </Routes>
+        </Suspense>
+      </BrowserRouter>
+    </ErrorBoundary>
   );
 }

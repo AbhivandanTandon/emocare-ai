@@ -22,10 +22,7 @@ export default function Login() {
       form.append('username', email);
       form.append('password', password);
       const { data } = await API.post('/auth/login', form);
-      login(
-        { email, role: data.role, user_id: data.user_id, full_name: data.full_name },
-        data.access_token
-      );
+      login({ email, role: data.role, user_id: data.user_id, full_name: data.full_name });
       toast.success(`Welcome back, ${data.full_name}`);
       navigate(
         data.role === 'admin' ? '/admin' :

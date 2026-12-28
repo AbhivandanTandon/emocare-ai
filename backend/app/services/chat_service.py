@@ -1,17 +1,29 @@
+import asyncio
 import uuid
 from typing import Optional
 
-from sqlalchemy.ext.asyncio import AsyncSession
+import httpx
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import encrypt_message
+from app.core.config import settings
 from app.core.groq import generate_response
-from app.db.models import Message, Session as DBSession, Alert
-from app.ml.text_inference import run_text_inference
+from app.core.security import decrypt_message, encrypt_message
+from app.db.models import Alert, Message, Session as DBSession
 from app.ml.audio_inference import run_audio_inference
 from app.ml.fusion import fuse
 from app.ml.rag import query_kb
 from app.ml.shap_engine import compute_text_shap
+from app.ml.text_inference import run_text_inference
+from app.services.escalation import dispatch_escalation_webhook, publish_alert
+
+
+async def _ml_post(path: str, payload: dict):
+    base = settings.ML_SERVICE_URL.rstrip("/")
+    async with httpx.AsyncClient(timeout=settings.ML_SERVICE_TIMEOUT_SECONDS) as client:
+        resp = await client.post(f"{base}{path}", json=payload)
+        resp.raise_for_status()
+        return resp.json()
 
 
 async def get_or_create_session(
@@ -37,24 +49,67 @@ async def get_or_create_session(
     return session
 
 
+async def _load_conversation_history(
+    db: AsyncSession,
+    session_id: Optional[str],
+    user_id: str,
+    limit: int = 8,
+) -> list[dict]:
+    if not session_id:
+        return []
+    session_check = await db.execute(
+        select(DBSession.id).where(
+            DBSession.id == session_id,
+            DBSession.user_id == user_id,
+        )
+    )
+    if not session_check.scalar_one_or_none():
+        return []
+    result = await db.execute(
+        select(Message)
+        .where(Message.session_id == session_id)
+        .order_by(Message.created_at.desc())
+        .limit(limit)
+    )
+    rows = list(reversed(result.scalars().all()))
+    history = []
+    for m in rows:
+        try:
+            content = decrypt_message(m.encrypted_content, user_id)
+        except Exception:
+            continue
+        history.append({"role": m.role, "content": content})
+    return history
+
+
 async def process_message(
     db: AsyncSession,
     user_id: str,
     text: str,
     audio_array=None,
     transcript: Optional[str] = None,
-    conversation_history: Optional[list] = None,
     existing_session_id: Optional[str] = None,
     encrypted_audio: Optional[str] = None,
+    audio_object_key: Optional[str] = None,
+    audio_mime_type: Optional[str] = None,
+    user_message_id: Optional[str] = None,
 ) -> dict:
-    conversation_history = conversation_history or []
+    conversation_history = await _load_conversation_history(db, existing_session_id, user_id)
 
-    # ── Text inference (always runs) ───────────────────────────
-    text_result = run_text_inference(text)
+    use_remote_ml = bool(settings.ML_SERVICE_URL)
 
-    # ── Audio inference (runs when audio provided) ─────────────
+    # ── Text inference ─────────────────────────────────────────
+    if use_remote_ml:
+        text_result = await _ml_post("/v1/infer/text", {"text": text})
+    else:
+        text_result = await asyncio.to_thread(run_text_inference, text)
+
+    # ── Audio inference ────────────────────────────────────────
     if audio_array is not None:
-        audio_result = run_audio_inference(audio_array)
+        if use_remote_ml:
+            audio_result = await _ml_post("/v1/infer/audio", {"samples": audio_array.tolist()})
+        else:
+            audio_result = await asyncio.to_thread(run_audio_inference, audio_array)
     else:
         audio_result = {
             "label":         "Neutral",
@@ -63,12 +118,18 @@ async def process_message(
             "confidence":    0.8,
         }
 
-    # ── Fuse both modalities ───────────────────────────────────
-    fusion    = fuse(text_result, audio_result, text)
-    shap_data = compute_text_shap(text)
-    kb_docs   = query_kb(text, top_k=3)
+    # ── Fuse both modalities + XAI + RAG ───────────────────────
+    fusion = fuse(text_result, audio_result, text)
+    if use_remote_ml:
+        shap_data, kb_docs = await asyncio.gather(
+            _ml_post("/v1/shap/text", {"text": text}),
+            _ml_post("/v1/rag/query", {"query": text, "top_k": 3}),
+        )
+    else:
+        shap_data = await asyncio.to_thread(compute_text_shap, text)
+        kb_docs   = await asyncio.to_thread(query_kb, text, 3)
 
-    # ── Generate response with Groq + RAG fallback ─────────────
+    # ── Generate response with AsyncGroq + RAG fallback ────────
     response_text, used_groq = await generate_response(
         user_text=text,
         fusion_result=fusion,
@@ -93,13 +154,15 @@ async def process_message(
 
     # ── Save user message ──────────────────────────────────────
     user_msg = Message(
-        id=str(uuid.uuid4()),
+        id=user_message_id or str(uuid.uuid4()),
         session_id=session.id,
         role="user",
         encrypted_content=encrypt_message(text, user_id),
         has_audio=audio_array is not None,
         prediction_json=fusion,
-        audio_data=encrypted_audio,   # ← encrypted in DB, never on disk
+        audio_data=encrypted_audio,
+        audio_object_key=audio_object_key,
+        audio_mime_type=audio_mime_type,
     )
     db.add(user_msg)
 
@@ -115,7 +178,7 @@ async def process_message(
 
     await db.commit()
 
-    # ── Crisis alert ───────────────────────────────────────────
+    # ── Crisis alert (PHI-free metadata + SSE + signed webhook) ─
     escalation = fusion["clinical"]["escalation_level"]
     if escalation in ("High", "Imminent"):
         alert = Alert(
@@ -123,10 +186,28 @@ async def process_message(
             user_id=user_id,
             session_id=session.id,
             level=escalation,
-            message=f"{escalation} risk detected. Transcript: {text[:200]}",
+            message=(
+                f"{escalation} risk detected "
+                f"(label={fusion['label']}, confidence={fusion['confidence']:.0%}). "
+                f"Review session {session.id}."
+            ),
         )
         db.add(alert)
         await db.commit()
+        await db.refresh(alert)
+
+        alert_payload = {
+            "id": alert.id,
+            "session_id": session.id,
+            "level": escalation,
+            "risk_label": fusion["label"],
+            "confidence": round(fusion["confidence"], 4),
+            "message": alert.message,
+            "is_acknowledged": False,
+            "created_at": alert.created_at.isoformat(),
+        }
+        publish_alert(alert_payload)
+        asyncio.create_task(dispatch_escalation_webhook(alert_payload))
 
     return {
         "response":        response_text,

@@ -1,23 +1,33 @@
+import asyncio
 import logging
+import threading
 from typing import Optional
 
-from groq import Groq
+from groq import AsyncGroq
 
 from app.core.config import settings
+from app.ml.safety import sanitize_llm_response
 
 logger = logging.getLogger("emocare.llm")
 
-_client = None
+_client: Optional[AsyncGroq] = None
+_client_lock = threading.Lock()
 
 
-def get_client() -> Optional[Groq]:
+def get_client() -> Optional[AsyncGroq]:
     global _client
-    if _client is None:
-        if not settings.GROQ_API_KEY:
-            logger.warning("GROQ_API_KEY not set — using RAG fallback")
-            return None
-        _client = Groq(api_key=settings.GROQ_API_KEY)
-        logger.info("Groq client initialised (qwen/qwen3.8-27b)")
+    if _client is not None:
+        return _client
+    with _client_lock:
+        if _client is None:
+            if not settings.GROQ_API_KEY:
+                logger.warning("GROQ_API_KEY not set — using RAG fallback")
+                return None
+            _client = AsyncGroq(
+                api_key=settings.GROQ_API_KEY,
+                timeout=settings.GROQ_TIMEOUT_SECONDS,
+            )
+            logger.info("AsyncGroq client initialised (%s)", settings.GROQ_MODEL)
     return _client
 
 
@@ -41,7 +51,7 @@ async def generate_response(
     if client is None:
         logger.warning("Groq client unavailable — using RAG fallback")
         from app.ml.rag import build_rag_response
-        return build_rag_response(user_text, fusion_result), False
+        return await asyncio.to_thread(build_rag_response, user_text, fusion_result), False
 
     # ── Unpack fusion result ───────────────────────────────────
     label      = fusion_result.get("label",      "Neutral")
@@ -169,16 +179,17 @@ TONE & CONTENT:
     messages.append({"role": "user", "content": user_text})
 
     try:
-        completion = client.chat.completions.create(
-            model="qwen/qwen3.8-27b",
+        completion = await client.chat.completions.create(
+            model=settings.GROQ_MODEL,
             messages=messages,
             temperature=0.65,
             max_tokens=600,
             top_p=0.92,
         )
-        text = completion.choices[0].message.content.strip()
+        text = (completion.choices[0].message.content or "").strip()
         if not text:
             raise ValueError("Groq returned an empty response")
+        text = sanitize_llm_response(text, escalation)
         logger.info(
             "Groq response: %d chars | label=%s escalation=%s agreement=%s",
             len(text), label, escalation, agree,
@@ -188,4 +199,5 @@ TONE & CONTENT:
     except Exception as e:
         logger.error("Groq error: %s — falling back to RAG", e)
         from app.ml.rag import build_rag_response
-        return build_rag_response(user_text, fusion_result), False
+        fallback = await asyncio.to_thread(build_rag_response, user_text, fusion_result)
+        return sanitize_llm_response(fallback, escalation), False

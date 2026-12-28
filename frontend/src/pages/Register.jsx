@@ -20,12 +20,9 @@ export default function Register() {
     setLoading(true);
     try {
       const { data } = await API.post('/auth/register', form);
-      login(
-        { email: form.email, role: data.role, user_id: data.user_id, full_name: data.full_name },
-        data.access_token
-      );
-      toast.success('Account created!');
-      navigate('/chat');
+      login({ email: form.email, role: data.role, user_id: data.user_id, full_name: data.full_name });
+      toast.success('Account created! Please complete your intake form.');
+      navigate('/intake');
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Registration failed');
     } finally {

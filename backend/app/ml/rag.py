@@ -1,5 +1,6 @@
 import json
 import logging
+import threading
 from typing import Optional
 
 import faiss
@@ -12,6 +13,8 @@ logger = logging.getLogger("emocare.rag")
 _embedder: Optional[SentenceTransformer] = None
 _index: Optional[faiss.IndexFlatIP] = None
 _metadata: Optional[list] = None
+_rag_lock = threading.Lock()
+_rag_ready = False
 
 # Crisis resource text injected when escalation is High/Imminent
 CRISIS_TEXT = """
@@ -44,21 +47,31 @@ Action comes before motivation, not after.""",
 
 
 def load_rag():
-    global _embedder, _index, _metadata
+    global _embedder, _index, _metadata, _rag_ready
 
-    kb_index = settings.kb_index_full_path
-    kb_meta = settings.kb_meta_full_path
+    with _rag_lock:
+        if _rag_ready:
+            return
 
-    if not kb_index.exists():
-        logger.warning("KB FAISS index not found at %s — RAG disabled", kb_index)
-        return
+        kb_index = settings.kb_index_full_path
+        kb_meta = settings.kb_meta_full_path
 
-    _embedder = SentenceTransformer("all-MiniLM-L6-v2")
-    _index = faiss.read_index(str(kb_index))
-    with open(str(kb_meta), "r") as f:
-        _metadata = json.load(f)
+        if not kb_index.exists():
+            logger.warning("KB FAISS index not found at %s — RAG disabled", kb_index)
+            _rag_ready = True
+            return
 
-    logger.info("RAG loaded: %d KB documents", _index.ntotal)
+        _embedder = SentenceTransformer("all-MiniLM-L6-v2")
+        _index = faiss.read_index(str(kb_index))
+        with open(str(kb_meta), "r", encoding="utf-8") as f:
+            _metadata = json.load(f)
+
+        _rag_ready = True
+        logger.info("RAG loaded: %d KB documents", _index.ntotal)
+
+
+def rag_ready() -> bool:
+    return _rag_ready
 
 
 def query_kb(query: str, top_k: int = 4, score_threshold: float = 0.25) -> list[dict]:

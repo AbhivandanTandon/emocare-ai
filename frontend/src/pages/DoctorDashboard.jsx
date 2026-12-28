@@ -30,7 +30,21 @@ export default function DoctorDashboard() {
   const [alerts, setAlerts]     = useState([]);
   const [loading, setLoading]   = useState(true);
 
-  useEffect(() => { fetchAll(); }, []);
+  useEffect(() => {
+    fetchAll();
+    const base = import.meta.env.VITE_API_URL || '/api';
+    const es = new EventSource(`${base}/admin/alerts/stream`, { withCredentials: true });
+    es.addEventListener('crisis_alert', (evt) => {
+      try {
+        const alert = JSON.parse(evt.data);
+        setAlerts((prev) => [alert, ...prev]);
+        toast.error(`${alert.level} risk alert detected`, { duration: 8000 });
+      } catch {
+        // ignore malformed event payload
+      }
+    });
+    return () => es.close();
+  }, []);
 
   const fetchAll = async () => {
     setLoading(true);

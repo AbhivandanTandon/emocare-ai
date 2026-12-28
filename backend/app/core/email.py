@@ -1,3 +1,4 @@
+import html
 import logging
 import ssl
 import certifi
@@ -42,6 +43,10 @@ async def send_email(to: str, subject: str, html_body: str) -> bool:
 
 # ── Template helpers ──────────────────────────────────────────
 
+def _esc(value: str) -> str:
+    return html.escape(str(value), quote=True)
+
+
 def _wrap(title: str, body: str) -> str:
     return f"""
 <html><body style="font-family:'Georgia',serif;background:#FFF8F0;margin:0;padding:0;">
@@ -53,7 +58,7 @@ def _wrap(title: str, body: str) -> str:
       Mental Health Research Platform</p>
   </div>
   <div style="padding:32px;">
-    <h2 style="color:#2E1505;font-size:18px;margin:0 0 16px;">{title}</h2>
+    <h2 style="color:#2E1505;font-size:18px;margin:0 0 16px;">{_esc(title)}</h2>
     {body}
     <hr style="border:none;border-top:1px solid #EDD9C0;margin:28px 0;"/>
     <p style="color:#A06830;font-size:11px;margin:0;">
@@ -70,22 +75,23 @@ def _box(label: str, value: str) -> str:
     return f"""<div style="background:#FFF8F0;border:1px solid #DFC4A0;border-radius:8px;
                            padding:12px 16px;margin:8px 0;">
   <span style="font-size:11px;color:#A06830;font-weight:700;text-transform:uppercase;
-               letter-spacing:.8px;">{label}</span>
+               letter-spacing:.8px;">{_esc(label)}</span>
   <div style="color:#2E1505;font-size:15px;font-weight:600;margin-top:4px;">{value}</div>
 </div>"""
 
 
 def _btn(text: str, url: str) -> str:
-    return f"""<a href="{url}" style="display:inline-block;background:#C8844A;color:#fff;
+    safe_url = _esc(url)
+    return f"""<a href="{safe_url}" style="display:inline-block;background:#C8844A;color:#fff;
    padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700;
-   font-size:14px;margin:8px 0 20px;">{text}</a>"""
+   font-size:14px;margin:8px 0 20px;">{_esc(text)}</a>"""
 
 
 # ── Email senders ─────────────────────────────────────────────
 
 async def send_welcome_email(to: str, full_name: str) -> bool:
     body = (
-        _p(f"Welcome to EmoCare AI, <strong>{full_name}</strong>!")
+        _p(f"Welcome to EmoCare AI, <strong>{_esc(full_name)}</strong>!")
         + _p("Your account has been created successfully. You can now start conversations "
              "with our AI assistant.")
         + _btn("Open EmoCare AI", settings.FRONTEND_URL)
@@ -106,10 +112,10 @@ async def send_appointment_request_email(
     notes: str = "",
 ) -> bool:
     body = (
-        _p(f"Your appointment request has been received, <strong>{user_name}</strong>.")
-        + _box("Doctor", doctor_name)
-        + _box("Requested Time", scheduled_at)
-        + (_box("Notes", notes) if notes else "")
+        _p(f"Your appointment request has been received, <strong>{_esc(user_name)}</strong>.")
+        + _box("Doctor", _esc(doctor_name))
+        + _box("Requested Time", _esc(scheduled_at))
+        + (_box("Notes", _esc(notes)) if notes else "")
         + _p("You will receive a confirmation email once the admin approves your request.")
     )
     return await send_email(
@@ -127,11 +133,11 @@ async def send_new_appointment_notification(
     notes: str = "",
 ) -> bool:
     body = (
-        _p(f"Hello, a new appointment has been requested by <strong>{user_name}</strong>.")
-        + _box("Requested Time", scheduled_at)
-        + _box("Selected Therapist", doctor_name)
-        + (_box("Notes", notes) if notes else "")
-        + _p(f"Please log in to the dashboard to review this request.")
+        _p(f"Hello, a new appointment has been requested by <strong>{_esc(user_name)}</strong>.")
+        + _box("Requested Time", _esc(scheduled_at))
+        + _box("Selected Therapist", _esc(doctor_name))
+        + (_box("Notes", _esc(notes)) if notes else "")
+        + _p("Please log in to the dashboard to review this request.")
     )
     subject_role = "Admin" if role == "admin" else "Therapist"
     return await send_email(
@@ -145,20 +151,29 @@ async def send_appointment_confirmed_email(
     user_name: str,
     doctor_name: str,
     scheduled_at: str,
-    meeting_link: str,
+    meeting_link: str = "",
 ) -> bool:
+    link_block = ""
+    if meeting_link:
+        safe_link = _esc(meeting_link)
+        link_block = (
+            _box("Meeting Link", f'<a href="{safe_link}" style="color:#C8844A;text-decoration:none;">{safe_link}</a>')
+            + _btn("Join Meeting", meeting_link)
+        )
+    else:
+        link_block = _p("Your meeting link will be shared by your care team prior to the session.")
+
     body = (
-        _p(f"Your appointment has been confirmed.")
-        + _box("Patient", user_name)
-        + _box("Doctor", doctor_name)
-        + _box("Date & Time", scheduled_at)
-        + _box("Meeting Link", f'<a href="{meeting_link}" style="color:#C8844A;text-decoration:none;">{meeting_link}</a>')
+        _p("Your appointment has been confirmed.")
+        + _box("Patient", _esc(user_name))
+        + _box("Doctor", _esc(doctor_name))
+        + _box("Date & Time", _esc(scheduled_at))
+        + link_block
         + _p("Please be available at the scheduled time. Contact your admin if you need "
              "to reschedule.")
-        + _btn("Join Meeting", meeting_link)
     )
     return await send_email(
-        to, "Appointment Confirmed & Meeting Link — EmoCare AI",
+        to, "Appointment Confirmed — EmoCare AI",
         _wrap("Appointment Confirmed", body)
     )
 
@@ -170,9 +185,9 @@ async def send_appointment_cancelled_email(
     reason: str = "",
 ) -> bool:
     body = (
-        _p(f"Hello <strong>{user_name}</strong>, your appointment scheduled for "
-           f"<strong>{scheduled_at}</strong> has been cancelled.")
-        + (_box("Reason", reason) if reason else "")
+        _p(f"Hello <strong>{_esc(user_name)}</strong>, your appointment scheduled for "
+           f"<strong>{_esc(scheduled_at)}</strong> has been cancelled.")
+        + (_box("Reason", _esc(reason)) if reason else "")
         + _p("Please contact your admin to reschedule.")
     )
     return await send_email(
@@ -183,7 +198,7 @@ async def send_appointment_cancelled_email(
 
 async def send_thank_you_email(to: str, user_name: str) -> bool:
     body = (
-        _p(f"Hello <strong>{user_name}</strong>,")
+        _p(f"Hello <strong>{_esc(user_name)}</strong>,")
         + _p("We appreciate you using our service and we hope the scheduled session was helpful.")
         + _p("If you have any feedback or further concerns, feel free to reach out to us.")
     )

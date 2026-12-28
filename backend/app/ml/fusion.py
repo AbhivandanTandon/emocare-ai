@@ -13,63 +13,15 @@ Includes:
   - Clinical recommendation
 """
 
-import re
 import numpy as np
-from typing import Any
 import scipy.stats
 from scipy.special import rel_entr
+
+from app.ml.safety import check_safety
 
 TRIAGE  = ["Neutral", "Anxiety", "Depression"]
 W_TEXT  = 0.55
 W_AUDIO = 0.45
-
-
-# ── C-SSRS aligned safety keywords ──────────────────────────────────────────
-_CRISIS_PATTERNS = {
-    "imminent": [
-        r"\bkill myself\b", r"\bend my life\b", r"\bwant to die\b",
-        r"\bsuicide\b", r"\bsuicidal\b", r"\btake my life\b",
-        r"\bno reason to live\b", r"\bbetter off dead\b",
-    ],
-    "high": [
-        r"\bself.?harm\b", r"\bcut myself\b", r"\bhurt myself\b",
-        r"\bnssi\b", r"\boverdose\b",
-    ],
-    "moderate": [
-        r"\bwish i were dead\b", r"\bdon.t want to be here\b",
-        r"\blife is worthless\b", r"\bno point living\b",
-    ],
-    "homicidal": [
-        r"\bkill (him|her|them|you)\b", r"\bmurder\b",
-    ],
-}
-
-
-def _check_safety(text: str) -> dict:
-    tl = text.lower()
-    flags: dict[str, Any] = {
-        "imminent_flag":   False,
-        "high_risk_flag":  False,
-        "moderate_flag":   False,
-        "homicidal_flag":  False,
-        "any_safety_flag": False,
-        "matched_keywords": [],
-    }
-    for level, patterns in _CRISIS_PATTERNS.items():
-        key = {
-            "imminent":   "imminent_flag",
-            "high":       "high_risk_flag",
-            "moderate":   "moderate_flag",
-            "homicidal":  "homicidal_flag",
-        }[level]
-        for pat in patterns:
-            if re.search(pat, tl):
-                flags[key] = True
-                flags["matched_keywords"].append(pat)
-    flags["any_safety_flag"] = any(
-        flags[k] for k in ["imminent_flag", "high_risk_flag", "moderate_flag", "homicidal_flag"]
-    )
-    return flags
 
 
 # ── Escalation logic ──────────────────────────────────────────────────────────
@@ -176,8 +128,8 @@ def fuse(text_result: dict, audio_result: dict, text: str) -> dict:
 
     cross_modal_agreement = bool(t_cls == a_cls)
 
-    # ── Safety keyword check ───────────────────────────────────────────────
-    safety = _check_safety(text)
+    # ── Safety keyword check (multilingual + obfuscation-aware) ──────────
+    safety = check_safety(text)
 
     # ── Escalation level ───────────────────────────────────────────────────
     escalation = _compute_escalation(f_ent, jsd, safety, f_cls, confidence)

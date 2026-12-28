@@ -24,6 +24,12 @@ if [ -n "${AUDIO_MODEL_S3_URL:-}" ]; then
   export AUDIO_MODEL_PATH="/tmp/models/wavlm_large_best.pt"
 fi
 
+# Run Alembic migrations when explicitly enabled (recommended pre-deploy step)
+if [ "${RUN_MIGRATIONS:-false}" = "true" ] && [ -f backend/alembic.ini ]; then
+  echo "Running Alembic migrations..."
+  (cd backend && alembic upgrade head)
+fi
+
 # Start the FastAPI app
 cd backend
 exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}

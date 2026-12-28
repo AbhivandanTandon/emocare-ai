@@ -1,7 +1,7 @@
 import logging
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from jose import JWTError
 from pydantic import BaseModel, EmailStr
@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import log_event
+from app.core.config import settings
 from app.core.email import send_welcome_email
 from app.core.security import (
     create_access_token, decode_token, hash_password, verify_password,
@@ -19,7 +20,20 @@ from app.db.models import User
 logger = logging.getLogger("emocare.auth")
 
 router = APIRouter(prefix="/auth", tags=["auth"])
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
+COOKIE_NAME = "access_token"
+
+
+def _set_auth_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        key=COOKIE_NAME,
+        value=token,
+        httponly=True,
+        secure=settings.COOKIE_SECURE or settings.ENVIRONMENT == "production",
+        samesite=settings.COOKIE_SAMESITE,
+        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        path="/",
+    )
 
 
 class RegisterIn(BaseModel):
@@ -37,11 +51,15 @@ class TokenOut(BaseModel):
 
 
 async def get_current_user(
-    token: str = Depends(oauth2_scheme),
+    request: Request,
+    token: str | None = Depends(oauth2_scheme),
     db: AsyncSession = Depends(get_db),
 ) -> User:
+    raw_token = token or request.cookies.get(COOKIE_NAME)
+    if not raw_token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
     try:
-        payload = decode_token(token)
+        payload = decode_token(raw_token)
         if payload.get("type") != "access":
             raise HTTPException(status_code=401, detail="Invalid token type")
         user_id = payload.get("sub")
@@ -81,6 +99,7 @@ async def register(
     body: RegisterIn,
     background_tasks: BackgroundTasks,
     request: Request,
+    response: Response,
     db: AsyncSession = Depends(get_db),
 ):
     exists = await db.execute(select(User).where(User.email == body.email))
@@ -93,8 +112,8 @@ async def register(
         full_name=body.full_name,
         role="user",
         is_active=True,
-        consent_model=True,
-        consent_therapist=True,
+        consent_model=False,
+        consent_therapist=False,
     )
     db.add(user)
     await db.commit()
@@ -105,6 +124,7 @@ async def register(
 
     log_event("REGISTER", user.id, "user", ip=request.client.host if request.client else None)
     access = create_access_token({"sub": user.id, "role": user.role})
+    _set_auth_cookie(response, access)
     return TokenOut(
         access_token=access,
         role=user.role,
@@ -115,6 +135,7 @@ async def register(
 
 @router.post("/login", response_model=TokenOut)
 async def login(
+    response: Response,
     form: OAuth2PasswordRequestForm = Depends(),
     db: AsyncSession = Depends(get_db),
 ):
@@ -122,15 +143,35 @@ async def login(
     user   = result.scalar_one_or_none()
     if not user or not verify_password(form.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Invalid email or password")
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="Account has been deactivated")
 
     user.last_login = datetime.now(timezone.utc)
     await db.commit()
 
     log_event("LOGIN", user.id, user.role)
     access = create_access_token({"sub": user.id, "role": user.role})
+    _set_auth_cookie(response, access)
     return TokenOut(
         access_token=access,
         role=user.role,
         user_id=user.id,
         full_name=user.full_name,
     )
+
+
+@router.post("/logout")
+async def logout(response: Response):
+    response.delete_cookie(key=COOKIE_NAME, path="/")
+    return {"status": "logged_out"}
+
+
+@router.get("/me")
+async def me(current_user: User = Depends(get_current_user)):
+    return {
+        "user_id": current_user.id,
+        "email": current_user.email,
+        "full_name": current_user.full_name,
+        "role": current_user.role,
+        "intake_completed": current_user.intake_completed,
+    }

@@ -1,12 +1,29 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
+import toast from 'react-hot-toast';
+
+function getSupportedMimeType() {
+  if (typeof MediaRecorder === 'undefined') return '';
+  const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
+  return candidates.find((t) => MediaRecorder.isTypeSupported(t)) || '';
+}
 
 export default function AudioRecorder({ onRecorded }) {
   const [recording, setRecording] = useState(false);
   const [secs, setSecs]           = useState(0);
-  const mrRef    = useRef(null);
-  const chunks   = useRef([]);
-  const timerRef = useRef(null);
+  const mrRef     = useRef(null);
+  const streamRef = useRef(null);
+  const chunks    = useRef([]);
+  const timerRef  = useRef(null);
+
+  useEffect(() => () => {
+    clearInterval(timerRef.current);
+    if (mrRef.current && mrRef.current.state !== 'inactive') {
+      mrRef.current.onstop = null;
+      mrRef.current.stop();
+    }
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+  }, []);
 
   const toggle = async () => {
     if (recording) {
@@ -15,14 +32,23 @@ export default function AudioRecorder({ onRecorded }) {
     } else {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const mr     = new MediaRecorder(stream, { mimeType: 'audio/webm' });
+        streamRef.current = stream;
+        const mimeType = getSupportedMimeType();
+        const mr = mimeType
+          ? new MediaRecorder(stream, { mimeType })
+          : new MediaRecorder(stream);
+        const resolvedType = mr.mimeType || mimeType || 'audio/webm';
+
         chunks.current = [];
         setSecs(0);
 
-        mr.ondataavailable = (e) => chunks.current.push(e.data);
+        mr.ondataavailable = (e) => {
+          if (e.data.size > 0) chunks.current.push(e.data);
+        };
         mr.onstop = () => {
-          onRecorded(new Blob(chunks.current, { type: 'audio/webm' }));
+          onRecorded(new Blob(chunks.current, { type: resolvedType }));
           stream.getTracks().forEach((t) => t.stop());
+          streamRef.current = null;
           setRecording(false);
           setSecs(0);
         };
@@ -32,7 +58,7 @@ export default function AudioRecorder({ onRecorded }) {
         setRecording(true);
         timerRef.current = setInterval(() => setSecs((s) => s + 1), 1000);
       } catch {
-        alert('Microphone access denied');
+        toast.error('Microphone access denied or unavailable.');
       }
     }
   };

@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
+import API from '../api/client';
 import Logo from './Logo';
-import { useAuthStore } from '../store/authStore';
 import './MessageBubble.css';
 
 const RISK_BADGE = {
@@ -13,7 +13,7 @@ const RISK_BADGE = {
 // used_groq === false means the RAG fallback was used (Groq was unavailable)
 const FALLBACK_LABEL = '⚠️ AI fallback — Groq unavailable';
 
-function AudioPlayer({ messageId, token }) {
+function AudioPlayer({ messageId }) {
   const [audioUrl, setAudioUrl] = useState(null);
   const [loading, setLoading]   = useState(false);
   const [playing, setPlaying]   = useState(false);
@@ -21,17 +21,25 @@ function AudioPlayer({ messageId, token }) {
   const [current, setCurrent]   = useState(0);
   const [error, setError]       = useState(false);
   const audioRef = useRef(null);
+  const urlRef   = useRef(null);
+
+  useEffect(() => () => {
+    if (urlRef.current) {
+      URL.revokeObjectURL(urlRef.current);
+      urlRef.current = null;
+    }
+  }, []);
 
   const load = async () => {
-    if (audioUrl) return;
+    if (urlRef.current) return;
     setLoading(true);
     try {
-      const response = await fetch(`/api/chat/audio/${messageId}`, {
-        headers: { Authorization: `Bearer ${token}` },
+      const { data: blob } = await API.get(`/chat/audio/${messageId}`, {
+        responseType: 'blob',
       });
-      if (!response.ok) throw new Error('Not found');
-      const blob = await response.blob();
-      setAudioUrl(URL.createObjectURL(blob));
+      const objectUrl = URL.createObjectURL(blob);
+      urlRef.current = objectUrl;
+      setAudioUrl(objectUrl);
     } catch {
       setError(true);
     } finally {
@@ -149,7 +157,6 @@ export default function MessageBubble({ message, user }) {
   const riskBadge = message.escalation && RISK_BADGE[message.escalation];
   // used_groq is explicitly false only when the RAG fallback was used
   const isFallback = !isUser && message.used_groq === false;
-  const token     = useAuthStore((s) => s.token);
 
   const hasAudio = isUser && messageHasAudio(message);
   const timeStr  = formatTime(message);
@@ -183,7 +190,7 @@ export default function MessageBubble({ message, user }) {
 
           {/* Audio player — only for user messages with audio */}
           {hasAudio && (
-            <AudioPlayer messageId={message.id} token={token} />
+            <AudioPlayer messageId={message.id} />
           )}
 
           {/* Transcript / text */}

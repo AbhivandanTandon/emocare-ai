@@ -93,14 +93,10 @@ export default function Chat() {
     try {
       const formData = new FormData();
       formData.append('text', userText);
-      formData.append(
-        'conversation_history',
-        JSON.stringify(messages.slice(-10).map((m) => ({ role: m.role, content: m.content })))
-      );
       if (sessionId) formData.append('session_id', sessionId);
       if (currentBlob) {
-        // Use the snapshot — state is already null at this point
-        formData.append('audio', currentBlob, 'recording.webm');
+        const ext = currentBlob.type?.includes('mp4') ? 'm4a' : 'webm';
+        formData.append('audio', currentBlob, `recording.${ext}`);
       }
 
       const { data } = await API.post('/chat/message', formData);
@@ -130,11 +126,14 @@ export default function Chat() {
       if (escalation === 'High' || escalation === 'Imminent') {
         toast.error(`${escalation} risk — therapist alerted`, { duration: 8000 });
       }
-    } catch {
-      toast.error('Failed to send message');
+    } catch (err) {
+      const detail = err.response?.data?.detail;
+      if (err.response?.status !== 401 && err.response?.status !== 429 && err.response?.status !== 503) {
+        toast.error(detail || 'Failed to send message');
+      }
       addMessage({
         role:    'assistant',
-        content: 'An error occurred. Please try again.',
+        content: detail || 'An error occurred. Please try again.',
         id:      Date.now() + 1,
       });
     } finally {
