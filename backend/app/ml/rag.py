@@ -1,10 +1,8 @@
 import json
 import logging
-from pathlib import Path
 from typing import Optional
 
 import faiss
-import numpy as np
 from sentence_transformers import SentenceTransformer
 
 from app.core.config import settings
@@ -14,8 +12,6 @@ logger = logging.getLogger("emocare.rag")
 _embedder: Optional[SentenceTransformer] = None
 _index: Optional[faiss.IndexFlatIP] = None
 _metadata: Optional[list] = None
-
-EMBED_DIM = 384
 
 # Crisis resource text injected when escalation is High/Imminent
 CRISIS_TEXT = """
@@ -40,14 +36,6 @@ Repeat 4 times. This activates your parasympathetic nervous system.""",
     "grounding": """**Try this: 5-4-3-2-1 Grounding**
 Notice: **5 things you can see**, **4 you can touch**, **3 you can hear**, **2 you can smell**, **1 you can taste**.
 This anchors you in the present moment.""",
-
-    "thought_record": """**Try this: Thought Check**
-1. What's the **situation**?
-2. What **thought** just went through your mind?
-3. What **emotion** does it bring? (0–10 intensity)
-4. What's the **evidence for** this thought?
-5. What's the **evidence against** it?
-6. What's a more **balanced perspective**?""",
 
     "activation": """**Try this: One Small Action**
 Depression thrives on inaction. Pick ONE tiny task right now — even just standing up, drinking water, or stepping outside for 60 seconds.
@@ -101,8 +89,6 @@ def query_kb(query: str, top_k: int = 4, score_threshold: float = 0.25) -> list[
 def build_rag_response(
     user_message: str,
     fusion_result: dict,
-    conversation_history: list[dict],
-    patient_name: str = "there",
 ) -> str:
     """Generate a CBT-informed assistant response using RAG context."""
     escalation = fusion_result["clinical"]["escalation_level"]
@@ -119,15 +105,6 @@ def build_rag_response(
 
     # Get KB context
     kb_docs = query_kb(user_message, top_k=3)
-    kb_context = "\n\n".join(
-        f"[{d['title']}]: {d['content']}" for d in kb_docs
-    ) if kb_docs else ""
-
-    # Build history string (last 6 turns)
-    history_str = ""
-    for turn in conversation_history[-6:]:
-        role = "User" if turn["role"] == "user" else "Assistant"
-        history_str += f"{role}: {turn['content']}\n"
 
     # Select exercise
     exercise = ""

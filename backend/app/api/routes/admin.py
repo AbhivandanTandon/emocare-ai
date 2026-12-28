@@ -3,7 +3,7 @@ from pydantic import BaseModel
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.routes.auth import get_current_user, require_role
+from app.api.routes.auth import require_role
 from app.db.engine import get_db
 from app.db.models import Alert, Appointment, Message
 from app.db.models import Session as DBSession
@@ -103,7 +103,7 @@ async def toggle_active(
 
 @router.get("/alerts")
 async def list_alerts(
-    current_user: User = Depends(require_role("admin", "therapist")),
+    _: User = Depends(require_role("admin", "therapist")),
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.execute(

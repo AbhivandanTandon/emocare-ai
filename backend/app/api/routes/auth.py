@@ -1,9 +1,7 @@
-import asyncio
 import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
-from typing import Optional
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from jose import JWTError
 from pydantic import BaseModel, EmailStr
@@ -13,8 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import log_event
 from app.core.email import send_welcome_email
 from app.core.security import (
-    create_access_token, create_refresh_token,
-    decode_token, hash_password, verify_password,
+    create_access_token, decode_token, hash_password, verify_password,
 )
 from app.db.engine import get_db
 from app.db.models import User
@@ -33,7 +30,6 @@ class RegisterIn(BaseModel):
 
 class TokenOut(BaseModel):
     access_token: str
-    refresh_token: str
     token_type: str = "bearer"
     role: str
     user_id: str
@@ -108,11 +104,9 @@ async def register(
     background_tasks.add_task(_send_welcome, user.email, user.full_name)
 
     log_event("REGISTER", user.id, "user", ip=request.client.host if request.client else None)
-    access  = create_access_token({"sub": user.id, "role": user.role})
-    refresh = create_refresh_token({"sub": user.id})
+    access = create_access_token({"sub": user.id, "role": user.role})
     return TokenOut(
         access_token=access,
-        refresh_token=refresh,
         role=user.role,
         user_id=user.id,
         full_name=user.full_name,
@@ -133,26 +127,10 @@ async def login(
     await db.commit()
 
     log_event("LOGIN", user.id, user.role)
-    access  = create_access_token({"sub": user.id, "role": user.role})
-    refresh = create_refresh_token({"sub": user.id})
+    access = create_access_token({"sub": user.id, "role": user.role})
     return TokenOut(
         access_token=access,
-        refresh_token=refresh,
         role=user.role,
         user_id=user.id,
         full_name=user.full_name,
     )
-
-
-@router.post("/consent")
-async def update_consent(
-    model_consent: bool = True,
-    therapist_consent: bool = False,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    current_user.consent_model     = model_consent
-    current_user.consent_therapist = therapist_consent
-    await db.commit()
-    log_event("CONSENT_UPDATE", current_user.id)
-    return {"status": "updated"}

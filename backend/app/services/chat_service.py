@@ -12,7 +12,6 @@ from app.ml.audio_inference import run_audio_inference
 from app.ml.fusion import fuse
 from app.ml.rag import query_kb
 from app.ml.shap_engine import compute_text_shap
-from app.websocket.manager import manager
 
 
 async def get_or_create_session(
@@ -46,7 +45,6 @@ async def process_message(
     transcript: Optional[str] = None,
     conversation_history: Optional[list] = None,
     existing_session_id: Optional[str] = None,
-    audio_file_id: Optional[str] = None,
     encrypted_audio: Optional[str] = None,
 ) -> dict:
     conversation_history = conversation_history or []
@@ -70,8 +68,8 @@ async def process_message(
     shap_data = compute_text_shap(text)
     kb_docs   = query_kb(text, top_k=3)
 
-    # ── Generate response with Groq+ RAG ───────────────────
-    response_text = await generate_response(
+    # ── Generate response with Groq + RAG fallback ─────────────
+    response_text, used_groq = await generate_response(
         user_text=text,
         fusion_result=fusion,
         kb_docs=kb_docs,
@@ -94,17 +92,13 @@ async def process_message(
     session.shap_json = shap_data
 
     # ── Save user message ──────────────────────────────────────
-    user_prediction = dict(fusion)
-    if audio_file_id:
-        user_prediction["audio_file_id"] = audio_file_id
-
     user_msg = Message(
         id=str(uuid.uuid4()),
         session_id=session.id,
         role="user",
         encrypted_content=encrypt_message(text, user_id),
         has_audio=audio_array is not None,
-        prediction_json=user_prediction,
+        prediction_json=fusion,
         audio_data=encrypted_audio,   # ← encrypted in DB, never on disk
     )
     db.add(user_msg)
@@ -134,16 +128,6 @@ async def process_message(
         db.add(alert)
         await db.commit()
 
-        payload = {
-            "type":       "crisis_alert",
-            "user_id":    user_id,
-            "session_id": session.id,
-            "level":      escalation,
-            "message":    alert.message,
-        }
-        await manager.broadcast_to_role("admin",     payload)
-        await manager.broadcast_to_role("therapist", payload)
-
     return {
         "response":        response_text,
         "fusion":          fusion,
@@ -151,6 +135,6 @@ async def process_message(
         "kb_docs":         kb_docs,
         "session_id":      session.id,
         "message_id":      user_msg.id,
-        "audio_file_id":   audio_file_id,
         "transcript":      transcript,
+        "used_groq":       used_groq,
     }

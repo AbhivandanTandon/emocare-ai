@@ -25,7 +25,6 @@ class IntakeFormIn(BaseModel):
     share_risk_scores: bool = True
     consent_research: bool = False
     consent_treatment: bool = False
-    consent_data: bool = False
     additional_notes: Optional[str] = None
 
 
@@ -55,14 +54,3 @@ async def submit_intake(
     current_user.consent_therapist         = body.share_with_doctor
     await db.commit()
     return {"status": "submitted"}
-
-
-@router.get("/me")
-async def get_me(current_user: User = Depends(get_current_user)):
-    return {
-        "id":               current_user.id,
-        "email":            current_user.email,
-        "full_name":        current_user.full_name,
-        "role":             current_user.role,
-        "intake_completed": current_user.intake_completed,
-    }

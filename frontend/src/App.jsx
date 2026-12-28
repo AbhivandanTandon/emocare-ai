@@ -8,7 +8,6 @@ import Chat            from './pages/Chat';
 import IntakeForm      from './pages/IntakeForm';
 import AdminDashboard  from './pages/AdminDashboard';
 import DoctorDashboard from './pages/DoctorDashboard';
-import './App.css';
 
 function Guard({ children, roles }) {
   const { user, token } = useAuthStore();

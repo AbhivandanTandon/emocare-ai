@@ -201,12 +201,7 @@ export default function DoctorDashboard() {
 
                 {/* Calendar */}
                 {tab === 'Calendar' && (
-                  <AppointmentCalendar
-                    appointments={appts}
-                    doctors={[]}
-                    onUpdate={fetchAll}
-                    role="therapist"
-                  />
+                  <AppointmentCalendar appointments={appts} />
                 )}
 
                 {/* Alerts */}

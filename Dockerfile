@@ -6,7 +6,6 @@ RUN apt-get update && apt-get install -y \
     ffmpeg \
     libsndfile1 \
     curl \
-    git \
     && rm -rf /var/lib/apt/lists/*
 
 # Set working directory inside the container
@@ -21,7 +20,6 @@ RUN pip install --no-cache-dir -r backend/requirements.txt
 # Copy all project files into the container
 COPY backend/ /app/backend/
 COPY scripts/ /app/scripts/
-COPY runtime.txt /app/
 
 # Make the startup script executable
 RUN chmod +x /app/scripts/startup.sh

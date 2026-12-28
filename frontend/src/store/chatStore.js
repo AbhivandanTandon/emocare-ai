@@ -14,6 +14,13 @@ export const useChatStore = create((set) => ({
 
   // Current session actions
   addMessage: (msg) => set((s) => ({ messages: [...s.messages, msg] })),
+
+  // Replace fields on an existing message by id (used to swap temp id → real DB UUID)
+  updateMessage: (id, patch) =>
+    set((s) => ({
+      messages: s.messages.map((m) => (m.id === id ? { ...m, ...patch } : m)),
+    })),
+
   setAnalyzing: (v) => set({ isAnalyzing: v }),
   setSessionId: (id) => set({ sessionId: id, activeSessionId: id }),
   setRisk: (level) => set({ currentRisk: level }),
@@ -34,12 +41,14 @@ export const useChatStore = create((set) => ({
     currentRisk: riskLabel || 'Low',
     isAnalyzing: false,
     messages: messages.map((m, i) => ({
-      id: m.id || `loaded-${i}`,
-      role: m.role,
-      content: m.content,
-      fusion: m.prediction,
-      escalation: m.prediction?.clinical?.escalation_level,
-      loaded: true,
+      id:             m.id || `loaded-${i}`,
+      role:           m.role,
+      content:        m.content,
+      fusion:         m.prediction,
+      escalation:     m.prediction?.clinical?.escalation_level,
+      // Preserve audio availability flags from history endpoint
+      has_audio:      m.has_audio      || false,
+      audio_available: m.audio_available || false,
     })),
   }),
 

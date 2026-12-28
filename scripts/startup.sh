@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "Startup: download models (if provided), run migrations, start app"
+echo "Startup: download models (if provided), start app"
 
 # Default disk paths (will be used if no S3 URLs provided)
 : "${TEXT_MODEL_PATH:=models/text_model}"
@@ -22,14 +22,6 @@ if [ -n "${AUDIO_MODEL_S3_URL:-}" ]; then
   mkdir -p /tmp/models
   curl -L "$AUDIO_MODEL_S3_URL" -o /tmp/models/wavlm_large_best.pt
   export AUDIO_MODEL_PATH="/tmp/models/wavlm_large_best.pt"
-fi
-
-# Run alembic migrations if present
-if [ -f backend/alembic.ini ] || [ -d backend/alembic ]; then
-  echo "Running DB migrations (alembic)..."
-  cd backend
-  alembic upgrade head || echo "alembic upgrade failed (continuing)"
-  cd -
 fi
 
 # Start the FastAPI app

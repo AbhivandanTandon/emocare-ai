@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import (
     Boolean, DateTime, Float, ForeignKey,
-    Integer, String, Text, JSON, Enum as SAEnum
+    String, Text, JSON, Enum as SAEnum
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -99,19 +99,6 @@ class Alert(Base):
     created_at: Mapped[datetime]  = mapped_column(DateTime(timezone=True), default=_now)
 
     user: Mapped["User"] = relationship(back_populates="alerts")
-
-
-class AuditLog(Base):
-    __tablename__ = "audit_logs"
-
-    id: Mapped[int]      = mapped_column(Integer, primary_key=True, autoincrement=True)
-    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
-    action: Mapped[str]  = mapped_column(String(100))
-    user_id: Mapped[str] = mapped_column(String(36), nullable=True)
-    role: Mapped[str]    = mapped_column(String(20), nullable=True)
-    target_id: Mapped[str]= mapped_column(String(36), nullable=True)
-    ip: Mapped[str]      = mapped_column(String(50), nullable=True)
-    detail: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
 class Appointment(Base):

@@ -29,7 +29,7 @@ export default function Chat() {
   const bottomRef   = useRef(null);
 
   const {
-    messages, addMessage, isAnalyzing, setAnalyzing,
+    messages, addMessage, updateMessage, isAnalyzing, setAnalyzing,
     setRisk, sessionId, setSessionId, newChat, loadSession, setSessions,
   } = useChatStore();
   const user = useAuthStore((s) => s.user);
@@ -69,10 +69,25 @@ export default function Chat() {
     const content = text.trim();
     if (!content && !audioBlob) return;
 
+    // Snapshot the current blob so clearing state below doesn't affect the upload
+    const currentBlob = audioBlob;
+
     const userText = content || '[Audio message]';
-    addMessage({ role: 'user', content: userText, id: Date.now() });
+    const hasAudio = !!currentBlob;
+    // Temporary id — replaced with the real DB UUID after the API responds
+    const tempId   = `temp-${Date.now()}`;
+
+    // Add optimistic user message, marking has_audio so AudioPlayer renders
+    addMessage({
+      role:      'user',
+      content:   userText,
+      id:        tempId,
+      has_audio: hasAudio,
+    });
+
     setInput('');
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
+    setAudioBlob(null);
     setAnalyzing(true);
 
     try {
@@ -83,9 +98,9 @@ export default function Chat() {
         JSON.stringify(messages.slice(-10).map((m) => ({ role: m.role, content: m.content })))
       );
       if (sessionId) formData.append('session_id', sessionId);
-      if (audioBlob) {
-        formData.append('audio', audioBlob, 'recording.webm');
-        setAudioBlob(null);
+      if (currentBlob) {
+        // Use the snapshot — state is already null at this point
+        formData.append('audio', currentBlob, 'recording.webm');
       }
 
       const { data } = await API.post('/chat/message', formData);
@@ -93,13 +108,20 @@ export default function Chat() {
       setRisk(escalation);
       if (data.session_id) setSessionId(data.session_id);
 
+      // Swap the temp id for the real DB message_id so AudioPlayer can call
+      // GET /api/chat/audio/{message_id} with the correct UUID.
+      if (data.message_id) {
+        updateMessage(tempId, { id: data.message_id });
+      }
+
       addMessage({
-        role: 'assistant',
-        content: data.response,
-        id: Date.now() + 1,
-        fusion: data.fusion,
-        shap: data.shap,
+        role:      'assistant',
+        content:   data.response,
+        id:        Date.now() + 1,
+        fusion:    data.fusion,
+        shap:      data.shap,
         escalation,
+        used_groq: data.used_groq,   // undefined → true from backend
       });
 
       const { data: sessions } = await API.get('/chat/sessions');
@@ -111,9 +133,9 @@ export default function Chat() {
     } catch {
       toast.error('Failed to send message');
       addMessage({
-        role: 'assistant',
+        role:    'assistant',
         content: 'An error occurred. Please try again.',
-        id: Date.now() + 1,
+        id:      Date.now() + 1,
       });
     } finally {
       setAnalyzing(false);

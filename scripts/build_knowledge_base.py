@@ -3,7 +3,6 @@ Run once: python scripts/build_knowledge_base.py
 Builds the FAISS index and metadata JSON for the RAG pipeline.
 """
 import json
-import sys
 from pathlib import Path
 
 import faiss
@@ -2219,10 +2218,6 @@ EMBED_DIM = 384
 
 
 def build():
-    if not CBT_KNOWLEDGE_BASE:
-        print("❌  CBT_KNOWLEDGE_BASE is empty. Paste your 86 documents first.")
-        sys.exit(1)
-
     print(f"📚  Building KB with {len(CBT_KNOWLEDGE_BASE)} documents...")
     embedder = SentenceTransformer("all-MiniLM-L6-v2")
 
@@ -2235,8 +2230,8 @@ def build():
     faiss.write_index(index, str(INDEX_PATH))
 
     metadata = [
-        {"id": d["id"], "category": d["category"], "title": d["title"], "content": d["content"], "text": texts[i]}
-        for i, d in enumerate(CBT_KNOWLEDGE_BASE)
+        {"id": d["id"], "category": d["category"], "title": d["title"], "content": d["content"]}
+        for d in CBT_KNOWLEDGE_BASE
     ]
     META_PATH.write_text(json.dumps(metadata, indent=2, ensure_ascii=False))
 

@@ -319,12 +319,7 @@ export default function AdminDashboard() {
 
                 {/* Calendar */}
                 {tab === 'Calendar' && (
-                  <AppointmentCalendar
-                    appointments={appts}
-                    doctors={doctors}
-                    onUpdate={fetchAll}
-                    role="admin"
-                  />
+                  <AppointmentCalendar appointments={appts} />
                 )}
 
               </motion.div>

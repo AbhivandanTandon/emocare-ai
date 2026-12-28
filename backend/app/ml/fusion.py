@@ -22,7 +22,6 @@ from scipy.special import rel_entr
 TRIAGE  = ["Neutral", "Anxiety", "Depression"]
 W_TEXT  = 0.55
 W_AUDIO = 0.45
-N_CLS   = 3
 
 
 # ── C-SSRS aligned safety keywords ──────────────────────────────────────────
@@ -75,7 +74,6 @@ def _check_safety(text: str) -> dict:
 
 # ── Escalation logic ──────────────────────────────────────────────────────────
 def _compute_escalation(
-    f_probs: np.ndarray,
     f_ent: float,
     jsd: float,
     safety: dict,
@@ -182,7 +180,7 @@ def fuse(text_result: dict, audio_result: dict, text: str) -> dict:
     safety = _check_safety(text)
 
     # ── Escalation level ───────────────────────────────────────────────────
-    escalation = _compute_escalation(f_probs, f_ent, jsd, safety, f_cls, confidence)
+    escalation = _compute_escalation(f_ent, jsd, safety, f_cls, confidence)
 
     # ── Clinical recommendation ────────────────────────────────────────────
     recommendation = _CLINICAL_REC[f_cls][confidence > 0.74]

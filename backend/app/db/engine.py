@@ -1,5 +1,6 @@
 import ssl
 import re
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
@@ -46,7 +47,7 @@ async def init_db():
         await conn.run_sync(Base.metadata.create_all)
         # Add scheduled_display column if it doesn't exist (for existing DBs)
         await conn.execute(
-            __import__("sqlalchemy").text(
+            text(
                 "ALTER TABLE appointments ADD COLUMN IF NOT EXISTS "
                 "scheduled_display VARCHAR(100)"
             )

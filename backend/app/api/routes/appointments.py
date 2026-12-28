@@ -100,37 +100,6 @@ async def request_appointment(
     return {"id": appt.id, "status": "pending"}
 
 
-# ── User: own appointments ─────────────────────────────────────
-
-@router.get("/mine")
-async def my_appointments(
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    result = await db.execute(
-        select(Appointment)
-        .where(Appointment.user_id == current_user.id)
-        .order_by(Appointment.scheduled_at.desc())
-    )
-    appts = result.scalars().all()
-    out = []
-    for a in appts:
-        doctor = None
-        if a.therapist_id:
-            dr = (await db.execute(select(User).where(User.id == a.therapist_id))).scalar_one_or_none()
-            if dr:
-                doctor = {"id": dr.id, "name": dr.full_name, "email": dr.email}
-        out.append({
-            "id":           a.id,
-            "scheduled_at": a.scheduled_at.isoformat(),
-            "status":       a.status,
-            "notes":        a.notes,
-            "doctor":       doctor,
-            "created_at":   a.created_at.isoformat(),
-        })
-    return out
-
-
 # ── Admin: all appointments ────────────────────────────────────
 
 @router.get("/all")

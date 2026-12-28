@@ -1,12 +1,11 @@
 import base64
 import hashlib
 import json
-import uuid as uuid_lib
 
 from cryptography.fernet import Fernet
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes.auth import get_current_user
@@ -44,7 +43,6 @@ async def send_message(
 
     history         = json.loads(conversation_history)
     audio_array     = None
-    audio_file_id   = None
     transcript      = None
     encrypted_audio = None
 
@@ -54,7 +52,6 @@ async def send_message(
         # Encrypt audio — stored in DB, never on disk
         fernet          = _audio_fernet(current_user.id)
         encrypted_audio = fernet.encrypt(audio_bytes).decode()
-        audio_file_id   = str(uuid_lib.uuid4())
 
         # Run ASR + audio model inference
         audio_array, _, transcript = process_audio_bytes(audio_bytes)
@@ -71,7 +68,6 @@ async def send_message(
         transcript=transcript,
         conversation_history=history,
         existing_session_id=session_id,
-        audio_file_id=audio_file_id,
         encrypted_audio=encrypted_audio,
     )
     return result
@@ -124,20 +120,6 @@ async def get_audio(
     )
 
 
-# ── New session ────────────────────────────────────────────────
-
-@router.post("/sessions/new")
-async def new_session(
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    session = DBSession(id=str(uuid_lib.uuid4()), user_id=current_user.id)
-    db.add(session)
-    await db.commit()
-    await db.refresh(session)
-    return {"session_id": session.id}
-
-
 # ── List sessions ──────────────────────────────────────────────
 
 @router.get("/sessions")
@@ -172,10 +154,9 @@ async def list_sessions(
                 preview = "Conversation"
 
         # Message count
-        count_result = await db.execute(
-            select(Message).where(Message.session_id == s.id)
-        )
-        msg_count = len(count_result.scalars().all())
+        msg_count = (await db.execute(
+            select(func.count(Message.id)).where(Message.session_id == s.id)
+        )).scalar() or 0
 
         session_list.append({
             "id":               s.id,

@@ -181,18 +181,6 @@ async def send_appointment_cancelled_email(
     )
 
 
-async def send_password_change_email(to: str, full_name: str) -> bool:
-    body = (
-        _p(f"Hello <strong>{full_name}</strong>, your EmoCare AI account password "
-           f"was recently changed.")
-        + _p("If you did not make this change, please contact your administrator immediately.")
-    )
-    return await send_email(
-        to, "Password Changed — EmoCare AI",
-        _wrap("Password Changed", body)
-    )
-
-
 async def send_thank_you_email(to: str, user_name: str) -> bool:
     body = (
         _p(f"Hello <strong>{user_name}</strong>,")

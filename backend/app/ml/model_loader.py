@@ -16,8 +16,6 @@ logger = logging.getLogger("emocare.ml")
 # ── Device & Global Config ─────────────────────────────────────────────────
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 TRIAGE = ["Neutral", "Anxiety", "Depression"]
-W_TEXT = 0.55
-W_AUDIO = 0.45
 N_CLS = 3
 MASK_FILL = -1e4
 

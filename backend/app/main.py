@@ -32,8 +32,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
-    from app.api.routes import auth, chat, admin, appointments
-    from app.api.routes import users
+    from app.api.routes import admin, appointments, auth, chat, users
 
     app.include_router(auth.router,         prefix="/api")
     app.include_router(chat.router,         prefix="/api")

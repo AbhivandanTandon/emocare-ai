@@ -17,7 +17,7 @@ def get_client() -> Optional[Groq]:
             logger.warning("GROQ_API_KEY not set — using RAG fallback")
             return None
         _client = Groq(api_key=settings.GROQ_API_KEY)
-        logger.info("Groq client initialised (llama-3.3-70b-versatile)")
+        logger.info("Groq client initialised (qwen/qwen3.8-27b)")
     return _client
 
 
@@ -27,16 +27,21 @@ async def generate_response(
     kb_docs: list,
     conversation_history: list,
     transcript: Optional[str] = None,
-) -> str:
+) -> tuple[str, bool]:
     """
     Generate a clinically-informed empathetic response using Groq LLM.
     Full fusion output from RoBERTa + WavLM is passed as clinical context.
     Falls back to RAG-only if Groq is unavailable.
+
+    Returns:
+        (response_text, used_groq) — used_groq is True when Groq succeeded,
+        False when the RAG fallback was used instead.
     """
     client = get_client()
     if client is None:
+        logger.warning("Groq client unavailable — using RAG fallback")
         from app.ml.rag import build_rag_response
-        return build_rag_response(user_text, fusion_result, conversation_history)
+        return build_rag_response(user_text, fusion_result), False
 
     # ── Unpack fusion result ───────────────────────────────────
     label      = fusion_result.get("label",      "Neutral")
@@ -55,7 +60,7 @@ async def generate_response(
     kb_context = ""
     if kb_docs:
         kb_context = "\n".join(
-            f"- {d.get('title', '')}: {d.get('text', '')[:250]}"
+            f"- {d.get('title', '')}: {d.get('content', '')[:250]}"
             for d in kb_docs[:3]
         )
 
@@ -165,20 +170,22 @@ TONE & CONTENT:
 
     try:
         completion = client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
+            model="qwen/qwen3.8-27b",
             messages=messages,
             temperature=0.65,
             max_tokens=600,
             top_p=0.92,
         )
         text = completion.choices[0].message.content.strip()
+        if not text:
+            raise ValueError("Groq returned an empty response")
         logger.info(
             "Groq response: %d chars | label=%s escalation=%s agreement=%s",
             len(text), label, escalation, agree,
         )
-        return text
+        return text, True
 
     except Exception as e:
         logger.error("Groq error: %s — falling back to RAG", e)
         from app.ml.rag import build_rag_response
-        return build_rag_response(user_text, fusion_result, conversation_history)
+        return build_rag_response(user_text, fusion_result), False
