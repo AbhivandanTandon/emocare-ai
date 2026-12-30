@@ -108,8 +108,17 @@ export default function Login() {
             <div className="auth-link-row">
               Don't have an account? <Link to="/register">Create one</Link>
             </div>
-            <div className="auth-warning">
-              ⚠️ Research prototype only — not a clinical diagnostic tool
+            <div className="auth-warning" role="note">
+              <span aria-hidden="true">⚠️</span>
+              <span>
+                <strong>Disclaimer:</strong> EmoCare AI is an experimental research prototype and
+                has not been clinically validated for accuracy. Its responses and assessments are
+                for informational purposes only and should not be taken as a medical diagnosis,
+                treatment plan, or substitute for professional care. If you are experiencing
+                distress, please consult a qualified mental health professional.
+                <br />
+                Emergency: 112 · Tele-MANAS: 14416
+              </span>
             </div>
           </div>
         </div>
