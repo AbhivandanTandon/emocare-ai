@@ -30,15 +30,20 @@ class Settings(BaseSettings):
 
     ENVIRONMENT: str = "development"
     REDIS_URL: str = ""
+    TRUSTED_PROXY_IPS: str = ""
+    DB_POOL_SIZE: int = 10
+    DB_MAX_OVERFLOW: int = 20
     ADMIN_NOTIFICATION_EMAIL: str = ""
     COOKIE_SECURE: bool = False
     COOKIE_SAMESITE: str = "lax"
+    FRONTEND_ORIGIN: str = ""
     S3_BUCKET: str = ""
     S3_REGION: str = "us-east-1"
     S3_ENDPOINT_URL: str = ""
     S3_KMS_KEY_ID: str = ""
     MEETING_BASE_URL: str = ""
     ML_SERVICE_URL: str = ""
+    ML_SERVICE_API_KEY: str = ""
     ML_SERVICE_TIMEOUT_SECONDS: float = 30.0
     ESCALATION_WEBHOOK_URL: str = ""
     ESCALATION_WEBHOOK_SECRET: str = ""

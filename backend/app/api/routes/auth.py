@@ -12,7 +12,12 @@ from app.core.audit import log_event
 from app.core.config import settings
 from app.core.email import send_welcome_email
 from app.core.security import (
-    create_access_token, decode_token, hash_password, verify_password,
+    create_access_token,
+    decode_token,
+    hash_password,
+    is_token_revoked,
+    revoke_token,
+    verify_password,
 )
 from app.db.engine import get_db
 from app.db.models import User
@@ -62,6 +67,8 @@ async def get_current_user(
         payload = decode_token(raw_token)
         if payload.get("type") != "access":
             raise HTTPException(status_code=401, detail="Invalid token type")
+        if is_token_revoked(payload.get("jti")):
+            raise HTTPException(status_code=401, detail="Token has been revoked")
         user_id = payload.get("sub")
     except JWTError:
         raise HTTPException(status_code=401, detail="Could not validate credentials")
@@ -161,7 +168,19 @@ async def login(
 
 
 @router.post("/logout")
-async def logout(response: Response):
+async def logout(
+    request: Request,
+    response: Response,
+    token: str | None = Depends(oauth2_scheme),
+):
+    raw_token = token or request.cookies.get(COOKIE_NAME)
+    if raw_token:
+        try:
+            payload = decode_token(raw_token)
+            if payload.get("jti") and payload.get("exp"):
+                revoke_token(payload["jti"], float(payload["exp"]))
+        except JWTError:
+            pass
     response.delete_cookie(key=COOKIE_NAME, path="/")
     return {"status": "logged_out"}
 

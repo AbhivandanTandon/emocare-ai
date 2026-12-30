@@ -147,3 +147,66 @@ def test_audit_log_model_registered():
     assert AuditLog.__tablename__ == "audit_logs"
     assert "ix_audit_logs_action_ts" in {idx.name for idx in AuditLog.__table__.indexes}
 
+
+def test_webhook_outbox_model_registered():
+    from app.db.models import WebhookOutbox
+
+    assert WebhookOutbox.__tablename__ == "webhook_outbox"
+    assert "ix_webhook_outbox_status_next" in {idx.name for idx in WebhookOutbox.__table__.indexes}
+
+
+def test_hkdf_and_legacy_message_decryption():
+    import base64
+    import hashlib
+    from cryptography.fernet import Fernet
+    from app.core.config import settings
+
+    ct = encrypt_message("secret journal", "user-hkdf")
+    assert ct.startswith("v1:")
+    assert decrypt_message(ct, "user-hkdf") == "secret journal"
+
+    legacy_key = base64.urlsafe_b64encode(
+        hashlib.sha256(f"{settings.ENCRYPTION_KEY}:user-legacy".encode()).digest()
+    )
+    legacy_ct = Fernet(legacy_key).encrypt(b"old message").decode()
+    assert not legacy_ct.startswith("v1:")
+    assert decrypt_message(legacy_ct, "user-legacy") == "old message"
+
+
+def test_jwt_jti_revocation():
+    import time
+    from app.core.security import is_token_revoked, reset_revocation_store, revoke_token
+
+    reset_revocation_store()
+    token = create_access_token({"sub": "u-1", "role": "user"})
+    payload = decode_token(token)
+    assert "jti" in payload
+    assert is_token_revoked(payload["jti"]) is False
+    revoke_token(payload["jti"], time.time() + 300)
+    assert is_token_revoked(payload["jti"]) is True
+
+
+def test_rate_limit_xff_spoof_protection():
+    from app.core.rate_limit import resolve_client_ip
+
+    # Untrusted peer cannot spoof X-Forwarded-For
+    assert resolve_client_ip("203.0.113.5", "198.51.100.1", trusted_raw="10.0.0.0/8") == "203.0.113.5"
+    # Trusted reverse proxy forwards rightmost untrusted hop
+    assert resolve_client_ip("10.0.0.5", "198.51.100.99, 203.0.113.7, 10.0.0.2", trusted_raw="10.0.0.0/8") == "203.0.113.7"
+
+
+def test_validate_production_secrets(monkeypatch):
+    from app.core.config import settings
+    from app.core.security import validate_production_secrets
+
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(settings, "SECRET_KEY", "short")
+    monkeypatch.setattr(settings, "ENCRYPTION_KEY", "x" * 40)
+    with pytest.raises(RuntimeError):
+        validate_production_secrets()
+
+    monkeypatch.setattr(settings, "SECRET_KEY", "a" * 48)
+    monkeypatch.setattr(settings, "ENCRYPTION_KEY", "b" * 48)
+    validate_production_secrets()
+
+

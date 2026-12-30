@@ -18,8 +18,9 @@ if any(k in settings.DATABASE_URL for k in ("neon.tech", "ssl=require", "sslmode
 
 engine = create_async_engine(
     _db_url,
-    pool_size=10,
-    max_overflow=20,
+    pool_size=settings.DB_POOL_SIZE,
+    max_overflow=settings.DB_MAX_OVERFLOW,
+    pool_pre_ping=True,
     echo=(settings.ENVIRONMENT == "development"),
     connect_args=_connect_args,
 )

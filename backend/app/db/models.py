@@ -130,6 +130,22 @@ class AuditLog(Base):
     detail: Mapped[dict]   = mapped_column(JSON, default=dict)
 
 
+class WebhookOutbox(Base):
+    __tablename__ = "webhook_outbox"
+    __table_args__ = (
+        Index("ix_webhook_outbox_status_next", "status", "next_retry_at"),
+    )
+
+    id: Mapped[str]              = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    alert_id: Mapped[str]        = mapped_column(String(36), nullable=True)
+    payload_json: Mapped[dict]   = mapped_column(JSON, nullable=False)
+    status: Mapped[str]          = mapped_column(String(20), default="pending")  # pending | sent | failed
+    attempts: Mapped[int]        = mapped_column(Integer, default=0)
+    last_error: Mapped[str]      = mapped_column(Text, nullable=True)
+    next_retry_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class Appointment(Base):
     __tablename__ = "appointments"
     __table_args__ = (

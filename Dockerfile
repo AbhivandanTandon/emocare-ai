@@ -1,35 +1,36 @@
 # Use official lightweight Python image matching the runtime version
 FROM python:3.11-slim
 
-# Install system dependencies (ffmpeg and libsndfile are critical for audio processing)
-RUN apt-get update && apt-get install -y \
-    ffmpeg \
-    libsndfile1 \
+# Set INSTALL_ML_DEPS=false for slim stateless API containers (when ML_SERVICE_URL is set).
+ARG INSTALL_ML_DEPS=true
+
+# Install minimal system dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
+    $(if [ "$INSTALL_ML_DEPS" = "true" ]; then echo "ffmpeg libsndfile1"; fi) \
     && rm -rf /var/lib/apt/lists/*
 
-# Set working directory inside the container
+# Create non-root runtime user
+RUN groupadd -r emocare && useradd -r -g emocare -d /app -s /sbin/nologin emocare
+
 WORKDIR /app
 
-# Copy Python requirements first to leverage Docker cache
-COPY backend/requirements.txt ./backend/requirements.txt
+COPY backend/requirements.txt backend/requirements-api.txt ./backend/
+RUN if [ "$INSTALL_ML_DEPS" = "true" ]; then \
+      pip install --no-cache-dir -r backend/requirements.txt; \
+    else \
+      pip install --no-cache-dir -r backend/requirements-api.txt; \
+    fi
 
-# Install Python dependencies
-RUN pip install --no-cache-dir -r backend/requirements.txt
-
-# Copy all project files into the container
 COPY backend/ /app/backend/
 COPY scripts/ /app/scripts/
+RUN chmod +x /app/scripts/startup.sh && chown -R emocare:emocare /app
 
-# Make the startup script executable
-RUN chmod +x /app/scripts/startup.sh
+USER emocare
 
-# Expose port 7860 (Hugging Face Spaces default container port)
 EXPOSE 7860
 
-# Set environment variables
 ENV PORT=7860
 ENV PYTHONUNBUFFERED=1
 
-# Start the application using the startup shell script
 CMD ["/app/scripts/startup.sh"]

@@ -12,8 +12,6 @@ from app.core.config import settings
 from app.core.security import decrypt_message
 from app.db.engine import get_db
 from app.db.models import Message, Session as DBSession, User
-from app.ml.audio_inference import process_audio_bytes
-from app.ml.model_loader import models_ready
 from app.services.chat_service import process_message
 from app.services.storage import delete_audio, load_audio, store_audio
 
@@ -44,12 +42,14 @@ async def send_message(
     if not current_user.consent_model:
         raise HTTPException(status_code=403, detail="Model consent required. Please complete intake.")
 
-    if not settings.ML_SERVICE_URL and not models_ready():
-        raise HTTPException(
-            status_code=503,
-            detail="ML models are still loading. Please retry in a few seconds.",
-            headers={"Retry-After": "5"},
-        )
+    if not settings.ML_SERVICE_URL:
+        from app.ml.model_loader import models_ready
+        if not models_ready():
+            raise HTTPException(
+                status_code=503,
+                detail="ML models are still loading. Please retry in a few seconds.",
+                headers={"Retry-After": "5"},
+            )
 
     if len(text) > settings.MAX_TEXT_LENGTH:
         raise HTTPException(
@@ -58,6 +58,8 @@ async def send_message(
         )
 
     audio_array      = None
+    audio_result     = None
+    has_audio        = False
     transcript       = None
     encrypted_audio  = None
     audio_object_key = None
@@ -79,12 +81,37 @@ async def send_message(
             )
 
         audio_mime_type = content_type if content_type and content_type != "application/octet-stream" else "audio/webm"
+        has_audio = True
 
-        # Run ASR + audio model inference off the event loop before storing
-        try:
-            audio_array, _, transcript = await asyncio.to_thread(process_audio_bytes, audio_bytes)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        # Delegate ffmpeg + Whisper + WavLM to ml-service when ML_SERVICE_URL is configured
+        if settings.ML_SERVICE_URL:
+            import httpx
+            base = settings.ML_SERVICE_URL.rstrip("/")
+            headers = {"X-ML-API-Key": settings.ML_SERVICE_API_KEY} if settings.ML_SERVICE_API_KEY else {}
+            try:
+                async with httpx.AsyncClient(timeout=settings.ML_SERVICE_TIMEOUT_SECONDS) as client:
+                    resp = await client.post(
+                        f"{base}/v1/process/audio",
+                        files={"audio": (audio.filename or "recording.webm", audio_bytes, audio_mime_type)},
+                        headers=headers,
+                    )
+                if resp.status_code in (400, 413, 503):
+                    detail = resp.json().get("detail", "Audio processing failed.")
+                    raise HTTPException(status_code=resp.status_code, detail=detail)
+                resp.raise_for_status()
+                ml_audio = resp.json()
+                audio_result = ml_audio["audio_result"]
+                transcript = ml_audio["transcript"]
+            except HTTPException:
+                raise
+            except Exception as exc:
+                raise HTTPException(status_code=502, detail="ML audio service unavailable.") from exc
+        else:
+            from app.ml.audio_inference import process_audio_bytes
+            try:
+                audio_array, audio_result, transcript = await asyncio.to_thread(process_audio_bytes, audio_bytes)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         audio_object_key, encrypted_audio = await store_audio(
             current_user.id,
@@ -106,6 +133,8 @@ async def send_message(
             user_id=current_user.id,
             text=text,
             audio_array=audio_array,
+            audio_result=audio_result,
+            has_audio=has_audio,
             transcript=transcript,
             existing_session_id=session_id,
             encrypted_audio=encrypted_audio,

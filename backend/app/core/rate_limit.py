@@ -1,7 +1,8 @@
 """
-Lightweight fixed-window rate limiter with optional Redis backend and
-thread-safe in-memory fallback for single-node / local development.
+Lightweight fixed-window rate limiter with optional Redis backend,
+proxy-aware client IP resolution, and thread-safe in-memory fallback.
 """
+import ipaddress
 import logging
 import threading
 import time
@@ -54,6 +55,44 @@ def _get_redis():
     return _redis_client
 
 
+def resolve_client_ip(direct_ip: str, x_forwarded_for: str, trusted_raw: Optional[str] = None) -> str:
+    """
+    Resolve client IP safely: only trust X-Forwarded-For when direct_ip
+    belongs to TRUSTED_PROXY_IPS, picking the rightmost untrusted hop.
+    """
+    raw = trusted_raw if trusted_raw is not None else settings.TRUSTED_PROXY_IPS
+    if not raw or not x_forwarded_for:
+        return direct_ip or "unknown"
+
+    try:
+        peer = ipaddress.ip_address(direct_ip)
+    except ValueError:
+        return direct_ip or "unknown"
+
+    networks = []
+    for item in raw.split(","):
+        item = item.strip()
+        if item:
+            try:
+                networks.append(ipaddress.ip_network(item, strict=False))
+            except ValueError:
+                pass
+
+    if not any(peer in net for net in networks):
+        return direct_ip
+
+    # Walk right-to-left skipping trusted proxies
+    hops = [h.strip() for h in x_forwarded_for.split(",") if h.strip()]
+    for hop in reversed(hops):
+        try:
+            hop_ip = ipaddress.ip_address(hop)
+        except ValueError:
+            continue
+        if not any(hop_ip in net for net in networks):
+            return hop
+    return hops[0] if hops else direct_ip
+
+
 def _match_rule(path: str, method: str) -> tuple[str, int, int]:
     for prefix, rule_method, limit, window in RATE_RULES:
         if path.startswith(prefix) and (rule_method is None or rule_method == method):
@@ -81,7 +120,6 @@ def check_rate_limit(key: str, limit: int, window: int) -> tuple[bool, int]:
 
     now = time.monotonic()
     with _mem_lock:
-        # Opportunistic cleanup when map grows large
         if len(_mem_buckets) > 10_000:
             expired = [k for k, (_, exp) in _mem_buckets.items() if exp <= now]
             for k in expired:
@@ -108,10 +146,8 @@ async def rate_limit_middleware(request: Request, call_next):
     if not path.startswith("/api/") or path in ("/api/health", "/api/readyz"):
         return await call_next(request)
 
-    forwarded = request.headers.get("X-Forwarded-For", "")
-    client_ip = forwarded.split(",")[0].strip() if forwarded else (
-        request.client.host if request.client else "unknown"
-    )
+    direct_ip = request.client.host if request.client else "unknown"
+    client_ip = resolve_client_ip(direct_ip, request.headers.get("X-Forwarded-For", ""))
     bucket_prefix, limit, window = _match_rule(path, request.method)
     key = f"rl:{bucket_prefix}:{request.method}:{client_ip}"
 

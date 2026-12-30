@@ -1,5 +1,5 @@
+import asyncio
 import logging
-import os
 import threading
 import uuid
 from contextlib import asynccontextmanager
@@ -11,18 +11,38 @@ from sqlalchemy import text
 
 from app.core.config import settings
 from app.core.rate_limit import rate_limit_middleware
+from app.core.security import validate_production_secrets
 from app.db.engine import engine, init_db
-from app.ml.model_loader import models_ready
-from app.ml.rag import rag_ready
+from app.services.escalation import run_outbox_worker, run_redis_alert_listener
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("emocare")
 
+_SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+def _allowed_origins() -> list[str]:
+    origins = [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "https://localhost:3000",
+    ]
+    if settings.FRONTEND_ORIGIN:
+        origins.append(settings.FRONTEND_ORIGIN.rstrip("/"))
+    return origins
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    validate_production_secrets()
     logger.info("Initializing database...")
     await init_db()
+
+    stop_event = asyncio.Event()
+    bg_tasks = [
+        asyncio.create_task(run_redis_alert_listener(stop_event)),
+        asyncio.create_task(run_outbox_worker(stop_event)),
+    ]
 
     if settings.ML_SERVICE_URL:
         logger.info("Using remote ML inference service at %s", settings.ML_SERVICE_URL)
@@ -42,7 +62,13 @@ async def lifespan(_: FastAPI):
         t = threading.Thread(target=_load_models_bg, daemon=True)
         t.start()
         logger.info("EmoCare AI startup complete — models loading in background.")
+
     yield
+
+    stop_event.set()
+    for task in bg_tasks:
+        task.cancel()
+    await asyncio.gather(*bg_tasks, return_exceptions=True)
     await engine.dispose()
 
 
@@ -54,14 +80,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    frontend_origin = os.getenv("FRONTEND_ORIGIN", "")
-    allowed_origins = [
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "https://localhost:3000",
-    ]
-    if frontend_origin:
-        allowed_origins.append(frontend_origin)
+    allowed_origins = _allowed_origins()
 
     app.add_middleware(
         CORSMiddleware,
@@ -72,13 +91,30 @@ def create_app() -> FastAPI:
     )
 
     @app.middleware("http")
-    async def request_context_and_headers(request: Request, call_next):
+    async def request_context_csrf_and_headers(request: Request, call_next):
         request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+
+        # CSRF Origin verification for cookie-authenticated state-changing requests
+        if (
+            request.method not in _SAFE_METHODS
+            and request.url.path.startswith("/api/")
+            and request.cookies.get("access_token")
+            and not request.headers.get("Authorization")
+        ):
+            origin = (request.headers.get("Origin") or "").rstrip("/")
+            if origin and origin not in allowed_origins:
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "Cross-origin request blocked."},
+                    headers={"X-Request-ID": request_id},
+                )
+
         response = await rate_limit_middleware(request, call_next)
         response.headers["X-Request-ID"] = request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
         return response
 
     from app.api.routes import admin, appointments, auth, chat, users
@@ -103,8 +139,15 @@ def create_app() -> FastAPI:
         except Exception as e:
             logger.error("Readiness DB check failed: %s", e)
 
-        ml_ok = True if settings.ML_SERVICE_URL else models_ready()
-        kb_ok = True if settings.ML_SERVICE_URL else rag_ready()
+        if settings.ML_SERVICE_URL:
+            ml_ok = True
+            kb_ok = True
+        else:
+            from app.ml.model_loader import models_ready
+            from app.ml.rag import rag_ready
+            ml_ok = models_ready()
+            kb_ok = rag_ready()
+
         ready = db_ok and ml_ok and kb_ok
         payload = {
             "status": "ready" if ready else "not_ready",

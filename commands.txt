@@ -1,0 +1,155 @@
+================================================================
+EmoCare AI — Commands Reference
+Run all commands from the project root: emocare-ai/
+================================================================
+
+
+----------------------------------------------------------------
+1. DOCKER (postgres, redis, migrate, ml-service, api)
+----------------------------------------------------------------
+# Start Docker Desktop (macOS)
+open -a Docker
+docker info
+
+# Start all 5 services in background (no rebuild, fast)
+# Note: 'migrate' runs Alembic once and exits 0 — that is normal.
+docker compose -f docker-compose.prod.yml up -d
+
+# Build & start all 5 services (after code/Dockerfile/requirements changes)
+docker compose -f docker-compose.prod.yml up -d --build
+
+# Check container status & health
+docker compose -f docker-compose.prod.yml ps
+
+# Verify API liveness and readiness
+curl -s http://localhost:8000/api/health && echo
+curl -s http://localhost:8000/api/readyz && echo
+
+# Follow live logs (Ctrl+C stops viewing; containers keep running)
+docker compose -f docker-compose.prod.yml logs -f
+
+# Follow logs for a single service (api | ml-service | migrate | postgres | redis)
+docker compose -f docker-compose.prod.yml logs -f api
+docker compose -f docker-compose.prod.yml logs -f ml-service
+
+# Stop containers without deleting them (frees CPU/RAM/ports)
+docker compose -f docker-compose.prod.yml stop
+
+# Stop and remove containers + network (keeps images and DB/Redis data)
+docker compose -f docker-compose.prod.yml down
+
+# Stop and remove containers + network + local images (keeps DB/Redis data)
+docker compose -f docker-compose.prod.yml down --rmi local
+
+# FULL RESET: remove containers + network + local images + DELETE all DB/Redis data
+docker compose -f docker-compose.prod.yml down -v --rmi local
+
+
+----------------------------------------------------------------
+2. BACKEND (Local Python 3.11 — without Docker)
+----------------------------------------------------------------
+# Activate virtual environment
+cd backend
+source venv/bin/activate
+
+# Verify you are using venv Python 3.11 (NOT Homebrew Python 3.14)
+which python
+python --version
+
+# Recreate venv cleanly if it ever breaks or points to system Python
+# deactivate 2>/dev/null || true
+# rm -rf venv && python3.11 -m venv venv && source venv/bin/activate
+
+# Install / update dependencies (always prefer 'python -m pip')
+python -m pip install -r requirements.txt
+
+# Slim API-only dependencies (when using remote ML_SERVICE_URL)
+# python -m pip install -r requirements-api.txt
+
+# Run Alembic database migrations (uses backend/.env DATABASE_URL)
+python -m alembic upgrade head
+
+# Start API server (in-process ML mode when ML_SERVICE_URL is unset)
+python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+
+# (Optional) Start standalone ML inference service in a separate terminal
+# Set ML_SERVICE_URL=http://localhost:8001 (and ML_SERVICE_API_KEY) in backend/.env
+cd backend
+source venv/bin/activate
+python -m uvicorn app.ml_service:app --host 0.0.0.0 --port 8001
+
+# Run unit tests
+cd backend
+source venv/bin/activate
+python -m pytest -q tests
+
+# Check API docs in browser (when backend is running)
+# http://localhost:8000/api/docs
+
+
+----------------------------------------------------------------
+3. FRONTEND (React + Vite)
+----------------------------------------------------------------
+# Navigate to frontend
+cd frontend
+
+# Install / sync dependencies
+npm install
+
+# Start development server (http://localhost:3000, proxies /api -> localhost:8000)
+npm run dev
+
+# Lint code
+npm run lint
+
+# Build for production
+npm run build
+
+# Preview production build locally
+npm run preview
+
+
+----------------------------------------------------------------
+4. RECOMMENDED FULL WORKFLOWS
+----------------------------------------------------------------
+# Option A: Docker backend stack + local Vite frontend (recommended)
+# Terminal 1 (from repo root):
+docker compose -f docker-compose.prod.yml up -d
+# Terminal 2:
+cd frontend && npm run dev
+# Open: http://localhost:3000
+
+# Option B: Everything local (requires local Postgres + backend/.env)
+# Terminal 1:
+cd backend && source venv/bin/activate && python -m uvicorn app.main:app --reload --port 8000
+# Terminal 2:
+cd frontend && npm run dev
+# Open: http://localhost:3000
+
+# Option C: Hybrid (only Postgres + Redis in Docker; API + frontend local)
+# Terminal 1 (from repo root):
+docker compose -f docker-compose.prod.yml up -d postgres redis
+# Terminal 2:
+cd backend && source venv/bin/activate && python -m alembic upgrade head && python -m uvicorn app.main:app --reload --port 8000
+# Terminal 3:
+cd frontend && npm run dev
+# Open: http://localhost:3000
+
+
+----------------------------------------------------------------
+5. KNOWLEDGE BASE REBUILD (Only when editing CBT docs)
+----------------------------------------------------------------
+cd backend && source venv/bin/activate && cd ..
+python scripts/build_knowledge_base.py
+
+
+----------------------------------------------------------------
+6. NOTES
+----------------------------------------------------------------
+- Docker Compose reads the ROOT .env file (emocare-ai/.env), NOT backend/.env.
+- Local python/uvicorn/alembic commands read backend/.env.
+- Always use 'python -m pip', 'python -m uvicorn', etc. inside venv so macOS never
+  accidentally invokes Homebrew Python 3.14.
+- Never commit .env files (already ignored by .gitignore).
+- Set ML_SERVICE_API_KEY in production to authenticate api -> ml-service requests.
+- For cross-origin HTTPS prod deploys, set COOKIE_SECURE=true and COOKIE_SAMESITE=none.

@@ -1,8 +1,9 @@
 # Production-oriented multi-service topology:
-#   api        (stateless FastAPI web/API server, horizontally scalable)
-#   ml-service (isolated RoBERTa + WavLM + FAISS inference server)
 #   postgres   (primary relational store)
-#   redis      (distributed rate limiter + live alert pub/sub)
+#   redis      (distributed rate limiter + JWT revocation + SSE Pub/Sub)
+#   migrate    (one-shot Alembic migration runner — prevents multi-replica races)
+#   ml-service (isolated, API-key-protected RoBERTa + Whisper + WavLM + FAISS server)
+#   api        (slim, stateless, non-root FastAPI web/API server)
 services:
   postgres:
     image: postgres:16-alpine
@@ -31,6 +32,23 @@ services:
       timeout: 5s
       retries: 5
 
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        INSTALL_ML_DEPS: "false"
+    restart: "no"
+    working_dir: /app/backend
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-emocare}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-emocare_db}
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   ml-service:
     build:
       context: .
@@ -41,6 +59,7 @@ services:
       AUDIO_MODEL_PATH: models/audio_model/wavlm_large_best.pt
       KB_INDEX_PATH: knowledge_base/faiss_cbt.index
       KB_META_PATH: knowledge_base/cbt_metadata.json
+      ML_SERVICE_API_KEY: ${ML_SERVICE_API_KEY:-}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8001/readyz"]
       interval: 15s
@@ -52,27 +71,33 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        INSTALL_ML_DEPS: "false"
     restart: unless-stopped
     ports:
       - "8000:7860"
     environment:
-      ENVIRONMENT: production
-      RUN_MIGRATIONS: "true"
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      RUN_MIGRATIONS: "false"
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-emocare}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-emocare_db}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-20}
       REDIS_URL: redis://redis:6379/0
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
       ML_SERVICE_URL: http://ml-service:8001
+      ML_SERVICE_API_KEY: ${ML_SERVICE_API_KEY:-}
       SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
-      COOKIE_SECURE: "true"
-      COOKIE_SAMESITE: lax
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      COOKIE_SAMESITE: ${COOKIE_SAMESITE:-lax}
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-}
       ESCALATION_WEBHOOK_URL: ${ESCALATION_WEBHOOK_URL:-}
       ESCALATION_WEBHOOK_SECRET: ${ESCALATION_WEBHOOK_SECRET:-}
       ADMIN_NOTIFICATION_EMAIL: ${ADMIN_NOTIFICATION_EMAIL:-}
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       ml-service:

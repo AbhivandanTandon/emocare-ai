@@ -4,6 +4,7 @@ import { useAuthStore } from '../store/authStore';
 import { useChatStore } from '../store/chatStore';
 import Logo from './Logo';
 import ConversationList from './ConversationList';
+import PrivacyModal from './PrivacyModal';
 import './Sidebar.css';
 
 const RISK_CFG = {
@@ -20,7 +21,8 @@ const PROB_ITEMS = [
 ];
 
 export default function Sidebar({ onShowShap, showShap, hasShap, onNewChat, onLoadSession }) {
-  const [tab, setTab]  = useState('history');
+  const [tab, setTab] = useState('history');
+  const [showPrivacy, setShowPrivacy] = useState(false);
   const user           = useAuthStore((s) => s.user);
   const logout         = useAuthStore((s) => s.logout);
   const { currentRisk, messages, sessions } = useChatStore();
@@ -220,7 +222,13 @@ export default function Sidebar({ onShowShap, showShap, hasShap, onNewChat, onLo
             <div className="sidebar-user-role">{user?.role}</div>
           </div>
         </div>
-        <div className="sidebar-actions">
+        <div className="sidebar-actions" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <button
+            className="btn btn-ghost btn-sm btn-full"
+            onClick={() => setShowPrivacy(true)}
+          >
+            Privacy & Data
+          </button>
           <button
             className="btn btn-ghost btn-sm btn-full btn-danger"
             onClick={logout}
@@ -229,6 +237,12 @@ export default function Sidebar({ onShowShap, showShap, hasShap, onNewChat, onLo
           </button>
         </div>
       </div>
+
+      <AnimatePresence>
+        {showPrivacy && (
+          <PrivacyModal onClose={() => setShowPrivacy(false)} />
+        )}
+      </AnimatePresence>
 
     </aside>
   );
