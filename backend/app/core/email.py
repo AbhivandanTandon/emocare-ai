@@ -244,6 +244,24 @@ async def send_appointment_cancelled_email(
     )
 
 
+async def send_password_reset_email(
+    to: str,
+    user_name: str,
+    reset_url: str,
+) -> bool:
+    body = (
+        _p(f"Hello <strong>{_esc(user_name)}</strong>,")
+        + _p("We received a request to reset your EmoCare AI password.")
+        + _p("Use the button below to create a new password. This link expires in 30 minutes and can be used only once.")
+        + _btn("Reset Password", reset_url)
+        + _p("If you did not request this, you can ignore this email. Your current password will remain unchanged.")
+    )
+    return await send_email(
+        to, "Reset your EmoCare AI password",
+        _wrap("Password Reset", body)
+    )
+
+
 async def send_thank_you_email(to: str, user_name: str) -> bool:
     body = (
         _p(f"Hello <strong>{_esc(user_name)}</strong>,")

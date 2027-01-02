@@ -106,6 +106,10 @@ export default function Login() {
               </div>
             </div>
 
+            <div className="auth-forgot-row">
+              <Link to="/forgot-password">Forgot password?</Link>
+            </div>
+
             <div className="auth-submit">
               <button
                 type="submit"

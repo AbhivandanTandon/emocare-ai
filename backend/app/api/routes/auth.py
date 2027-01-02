@@ -1,5 +1,8 @@
+import hashlib
+import hmac
 import logging
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
@@ -10,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import log_event
 from app.core.config import settings
-from app.core.email import send_welcome_email
+from app.core.email import send_password_reset_email, send_welcome_email
 from app.core.security import (
     create_access_token,
     decode_token,
@@ -51,6 +54,29 @@ class RegisterIn(BaseModel):
     def required_text_not_blank(cls, value: str) -> str:
         if not value or not value.strip():
             raise ValueError("This field is required and cannot be empty.")
+        return value
+
+
+class ForgotPasswordIn(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordIn(BaseModel):
+    token: str
+    new_password: str
+
+    @field_validator("token", "new_password")
+    @classmethod
+    def required_text_not_blank(cls, value: str) -> str:
+        if not value or not value.strip():
+            raise ValueError("This field is required and cannot be empty.")
+        return value
+
+    @field_validator("new_password")
+    @classmethod
+    def password_long_enough(cls, value: str) -> str:
+        if len(value) < 8:
+            raise ValueError("Password must be at least 8 characters long.")
         return value
 
 
@@ -96,6 +122,21 @@ def require_role(*roles):
 
 
 # ── Background email sender with error logging ─────────────────
+
+def _password_fingerprint(hashed_password: str) -> str:
+    return hashlib.sha256(hashed_password.encode("utf-8")).hexdigest()
+
+
+async def _send_password_reset(email: str, full_name: str, reset_url: str):
+    try:
+        result = await send_password_reset_email(email, full_name, reset_url)
+        if result:
+            logger.info("Password reset email sent to %s", email)
+        else:
+            logger.warning("Password reset email failed (no exception) for %s", email)
+    except Exception as e:
+        logger.error("Password reset email exception for %s: %s", email, e)
+
 
 async def _send_welcome(email: str, full_name: str):
     try:
@@ -148,6 +189,98 @@ async def register(
         user_id=user.id,
         full_name=user.full_name,
     )
+
+
+@router.post("/forgot-password")
+async def forgot_password(
+    body: ForgotPasswordIn,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+):
+    """Email a one-time reset link without revealing whether the account exists."""
+    email = str(body.email).strip().lower()
+    result = await db.execute(
+        select(User).where(func.lower(User.email) == email)
+    )
+    user = result.scalar_one_or_none()
+
+    # The seeded admin password is managed through ADMIN_PASSWORD in the
+    # deployment settings, so do not issue an email reset token for it.
+    if user and user.is_active and user.role != "admin":
+        token = create_password_reset_token(
+            {
+                "sub": user.id,
+                "pwd": _password_fingerprint(user.hashed_password),
+            }
+        )
+        frontend_url = (
+            settings.FRONTEND_URL
+            or settings.FRONTEND_ORIGIN.split(",")[0]
+            or "http://localhost:3000"
+        ).rstrip("/")
+        reset_url = f"{frontend_url}/reset-password?token={quote(token)}"
+        background_tasks.add_task(
+            _send_password_reset,
+            user.email,
+            user.full_name,
+            reset_url,
+        )
+        log_event("PASSWORD_RESET_REQUESTED", user.id, user.role)
+
+    return {
+        "status": "ok",
+        "message": "If an account exists for that email, a password reset link has been sent.",
+    }
+
+
+@router.post("/reset-password")
+async def reset_password(
+    body: ResetPasswordIn,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        payload = decode_token(body.token)
+    except JWTError:
+        raise HTTPException(
+            status_code=400,
+            detail="This password reset link is invalid or has expired.",
+        )
+
+    if (
+        payload.get("type") != "password_reset"
+        or not payload.get("sub")
+        or is_token_revoked(payload.get("jti"))
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="This password reset link is invalid or has expired.",
+        )
+
+    result = await db.execute(select(User).where(User.id == payload["sub"]))
+    user = result.scalar_one_or_none()
+    if (
+        not user
+        or not user.is_active
+        or user.role == "admin"
+        or not hmac.compare_digest(
+            str(payload.get("pwd") or ""),
+            _password_fingerprint(user.hashed_password),
+        )
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="This password reset link is invalid or has expired.",
+        )
+
+    user.hashed_password = hash_password(body.new_password)
+    await db.commit()
+
+    if payload.get("jti") and payload.get("exp"):
+        revoke_token(payload["jti"], float(payload["exp"]))
+    response.delete_cookie(key=COOKIE_NAME, path="/")
+    log_event("PASSWORD_RESET", user.id, user.role)
+    return {"status": "password_reset"}
 
 
 @router.post("/login", response_model=TokenOut)

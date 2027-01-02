@@ -7,6 +7,8 @@ import IntakePromptModal from './components/IntakePromptModal';
 import { useAuthStore } from './store/authStore';
 import Login from './pages/Login';
 import Register from './pages/Register';
+import ForgotPassword from './pages/ForgotPassword';
+import ResetPassword from './pages/ResetPassword';
 
 const Chat = lazy(() => import('./pages/Chat'));
 const IntakeForm = lazy(() => import('./pages/IntakeForm'));
@@ -126,6 +128,8 @@ export default function App() {
             {/* Public */}
             <Route path="/login"    element={!user ? <Login />    : <Navigate to={defaultRoute} />} />
             <Route path="/register" element={!user ? <Register /> : <Navigate to={defaultRoute} />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
 
             {/* User */}
             <Route path="/intake" element={<Guard><IntakeForm /></Guard>} />

@@ -19,6 +19,8 @@ logger = logging.getLogger("emocare.ratelimit")
 RATE_RULES: list[tuple[str, Optional[str], int, int]] = [
     ("/api/auth/login", "POST", 10, 60),
     ("/api/auth/register", "POST", 5, 60),
+    ("/api/auth/forgot-password", "POST", 5, 900),
+    ("/api/auth/reset-password", "POST", 10, 900),
     ("/api/chat/message", "POST", 20, 60),
     ("/api/", None, 120, 60),
 ]

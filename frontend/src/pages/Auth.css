@@ -155,6 +155,18 @@
 
 .auth-submit { margin-top: 4px; }
 
+.auth-forgot-row {
+  text-align: right;
+  font-size: var(--f-sm);
+}
+
+.auth-forgot-row a {
+  color: var(--c06);
+  font-weight: 600;
+}
+
+.auth-forgot-row a:hover { color: var(--c07); }
+
 /* Footer */
 .auth-card-footer {
   margin-top: 22px;
