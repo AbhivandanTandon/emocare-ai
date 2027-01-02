@@ -1,6 +1,6 @@
 .intake-root {
   min-height: 100vh;
-  background: var(--c10);
+  background: #462911;
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -131,7 +131,7 @@
 /* Card */
 .intake-card {
   background: var(--c00);
-  border: 1px solid var(--border-2);
+  border: 1px solid var(--border-card);
   border-radius: var(--r-4);
   padding: 32px;
   box-shadow: var(--shadow-lg);

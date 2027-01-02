@@ -211,7 +211,7 @@
 
 .stat-card {
   background: var(--c00);
-  border: 1px solid var(--border-2);
+  border: 1px solid var(--border-card);
   border-top: 3px solid;
   border-radius: var(--r-2);
   padding: 18px 20px;
@@ -267,7 +267,7 @@
   gap: 16px;
   padding: 14px 16px;
   background: var(--c00);
-  border: 1px solid var(--border-1);
+  border: 1px solid var(--border-card);
   border-left: 3px solid;
   border-radius: var(--r-2);
   margin-bottom: 6px;
@@ -300,7 +300,7 @@
 .dash-table-wrap {
   overflow-x: auto;
   background: var(--c00);
-  border: 1px solid var(--border-2);
+  border: 1px solid var(--border-card);
   border-radius: var(--r-2);
   box-shadow: var(--shadow-xs);
 }
@@ -358,7 +358,7 @@
   gap: 16px;
   padding: 13px 16px;
   background: var(--c00);
-  border: 1px solid var(--border-1);
+  border: 1px solid var(--border-card);
   border-radius: var(--r-2);
   margin-bottom: 6px;
   box-shadow: var(--shadow-xs);

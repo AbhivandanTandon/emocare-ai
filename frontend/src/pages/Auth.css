@@ -82,7 +82,7 @@
 /* Card — sits light on dark background */
 .auth-card {
   background: var(--c00);
-  border: 1px solid var(--border-2);
+  border: 1px solid var(--border-card);
   border-radius: var(--r-4);
   padding: 36px;
   box-shadow:

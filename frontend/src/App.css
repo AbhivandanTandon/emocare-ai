@@ -57,6 +57,7 @@
   --border-3: rgba(107,58,16,0.22);   /* clear */
   --border-a: rgba(184,132,74,0.3);   /* accent border */
   --border-a2: rgba(184,132,74,0.5);  /* strong accent */
+  --border-card: #462911;             /* dark espresso card border */
 
   /* Risk */
   --risk-low:      #4A7C3F;
@@ -352,7 +353,7 @@ a:hover { color: var(--c10); }
 
 .card {
   background: var(--bg-card);
-  border: 1px solid var(--border-1);
+  border: 1px solid var(--border-card);
   border-radius: var(--r-3);
   box-shadow: var(--shadow-sm);
 }

@@ -1,6 +1,6 @@
 .cal-root {
   background: var(--c00);
-  border: 1px solid var(--border-2);
+  border: 1px solid var(--border-card);
   border-radius: var(--r-3);
   overflow: hidden;
   box-shadow: var(--shadow-sm);

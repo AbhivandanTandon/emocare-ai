@@ -12,7 +12,7 @@
 .intake-prompt-modal {
   width: min(100%, 520px);
   padding: 32px;
-  border: 1px solid var(--border-2);
+  border: 1px solid var(--border-card);
   border-radius: var(--r-4);
   background: var(--c00);
   box-shadow: var(--shadow-lg);

@@ -142,7 +142,7 @@
   padding: 11px 15px;
   /* c00 white coffee on c01 page — distinct card look */
   background: var(--c00);
-  border: 1px solid var(--border-2);
+  border: 1px solid var(--border-card);
   border-radius: var(--r-2);
   color: var(--text-4);
   font-size: var(--f-sm);
