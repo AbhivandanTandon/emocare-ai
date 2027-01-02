@@ -183,7 +183,7 @@ TONE & CONTENT:
             model=settings.GROQ_MODEL,
             messages=messages,
             temperature=0.65,
-            max_tokens=600,
+            max_tokens=350,
             top_p=0.92,
         )
         text = (completion.choices[0].message.content or "").strip()

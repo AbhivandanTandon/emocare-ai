@@ -16,7 +16,7 @@ class Settings(BaseSettings):
 
     GROQ_API_KEY: str = ""
     GROQ_MODEL: str = "qwen/qwen3.8-27b"
-    GROQ_TIMEOUT_SECONDS: float = 20.0
+    GROQ_TIMEOUT_SECONDS: float = 12.0
 
     MAX_AUDIO_BYTES: int = 10 * 1024 * 1024  # 10 MB
     MAX_TEXT_LENGTH: int = 8000

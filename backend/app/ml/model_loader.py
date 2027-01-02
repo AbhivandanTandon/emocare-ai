@@ -2,6 +2,7 @@
 Singleton loader — models are loaded once at startup.
 """
 import logging
+import os
 import threading
 from pathlib import Path
 from typing import Optional
@@ -16,6 +17,12 @@ logger = logging.getLogger("emocare.ml")
 
 # ── Device & Global Config ─────────────────────────────────────────────────
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+if DEVICE.type == "cpu":
+    torch.set_num_threads(max(1, min(4, os.cpu_count() or 1)))
+    try:
+        torch.set_num_interop_threads(1)
+    except RuntimeError:
+        pass
 TRIAGE = ["Neutral", "Anxiety", "Depression"]
 N_CLS = 3
 MASK_FILL = -1e4

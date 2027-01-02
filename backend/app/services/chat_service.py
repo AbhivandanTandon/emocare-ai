@@ -131,8 +131,10 @@ async def process_message(
     else:
         from app.ml.rag import query_kb
         from app.ml.shap_engine import compute_text_shap
-        shap_data = await asyncio.to_thread(compute_text_shap, text)
-        kb_docs   = await asyncio.to_thread(query_kb, text, 3)
+        shap_data, kb_docs = await asyncio.gather(
+            asyncio.to_thread(compute_text_shap, text),
+            asyncio.to_thread(query_kb, text, 3),
+        )
 
     # ── Generate response with AsyncGroq + RAG fallback ────────
     response_text, used_groq = await generate_response(

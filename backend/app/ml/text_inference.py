@@ -12,7 +12,7 @@ def run_text_inference(text: str) -> dict:
         text, return_tensors="pt", truncation=True, padding=True, max_length=128
     ).to(device)
 
-    with torch.no_grad():
+    with torch.inference_mode():
         logits = model(**inputs).logits
         probs = torch.softmax(logits, dim=1).cpu().numpy()[0]
 
