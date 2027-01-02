@@ -323,3 +323,33 @@
   font-size: 0.6rem;
   color: var(--text-4);
 }
+/* Dark espresso top and bottom chat ribbons */
+.chat-header,
+.chat-input {
+  background: var(--border-card); /* #462911 */
+  border-color: var(--border-card);
+}
+
+.chat-header-title {
+  color: var(--c01);
+}
+
+.chat-header-sub {
+  color: rgba(255, 248, 240, 0.72);
+}
+
+.chat-header .crisis-bar {
+  background: rgba(255, 248, 240, 0.12);
+  border-color: rgba(255, 248, 240, 0.28);
+  color: rgba(255, 248, 240, 0.82);
+}
+
+.chat-input .composer-hint {
+  color: rgba(255, 248, 240, 0.72);
+}
+
+.chat-input .composer-hint kbd {
+  background: rgba(255, 248, 240, 0.12);
+  border-color: rgba(255, 248, 240, 0.28);
+  color: var(--c01);
+}
