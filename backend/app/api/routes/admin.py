@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import select, func
+from sqlalchemy import exists, or_, select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes.auth import require_role
@@ -26,10 +26,22 @@ async def get_stats(
         select(func.count()).where(User.role == "user").scalar_subquery().label("total_users"),
         select(func.count()).where(User.role == "therapist").scalar_subquery().label("total_therapists"),
         select(func.count(DBSession.id)).scalar_subquery().label("total_sessions"),
-        select(func.count()).where(Alert.is_acknowledged == False).scalar_subquery().label("unacked_alerts"),
+        (
+            select(func.count()).where(Alert.is_acknowledged == False).scalar_subquery()
+            + select(func.count()).select_from(DBSession).where(
+                or_(
+                    DBSession.risk_label.in_(["Anxiety", "Depression"]),
+                    DBSession.escalation_level.in_(["High", "Imminent"]),
+                ),
+                ~exists().where(Alert.session_id == DBSession.id),
+            ).scalar_subquery()
+        ).label("unacked_alerts"),
         select(func.count()).where(Appointment.status == "pending").scalar_subquery().label("pending_appts"),
         select(func.count()).select_from(DBSession)
-            .where(DBSession.risk_label.in_(["Anxiety", "Depression"]))
+            .where(or_(
+                DBSession.risk_label.in_(["Anxiety", "Depression"]),
+                DBSession.escalation_level.in_(["High", "Imminent"]),
+            ))
             .scalar_subquery().label("high_risk"),
     ))).one()
     total_users, total_therapists, total_sessions = row.total_users or 0, row.total_therapists or 0, row.total_sessions or 0
@@ -121,6 +133,13 @@ async def list_alerts(
     _: User = Depends(require_role("admin", "therapist")),
     db: AsyncSession = Depends(get_db),
 ):
+    """Return crisis alerts plus high-risk sessions that have no alert yet.
+
+    High-risk sessions are the same sessions counted in admin stats:
+    Anxiety/Depression risk labels or High/Imminent escalation. Including
+    them here ensures both admin and therapist Alerts tabs show them even
+    when the original chat did not create a crisis Alert row.
+    """
     result = await db.execute(
         select(Alert, User)
         .outerjoin(User, Alert.user_id == User.id)
@@ -128,9 +147,11 @@ async def list_alerts(
         .limit(50)
     )
     rows = result.all()
-    return [
+    alerts = [
         {
             "id":              a.id,
+            "session_id":      a.session_id,
+            "source":          "alert",
             "user":            {"id": u.id, "name": u.full_name, "email": u.email} if u else None,
             "level":           a.level,
             "message":         a.message,
@@ -140,6 +161,45 @@ async def list_alerts(
         for a, u in rows
     ]
 
+    session_result = await db.execute(
+        select(DBSession, User)
+        .join(User, DBSession.user_id == User.id)
+        .where(
+            or_(
+                DBSession.risk_label.in_(["Anxiety", "Depression"]),
+                DBSession.escalation_level.in_(["High", "Imminent"]),
+            ),
+            ~exists().where(Alert.session_id == DBSession.id),
+        )
+        .order_by(DBSession.created_at.desc())
+        .limit(50)
+    )
+    for session, user in session_result.all():
+        level = (
+            session.escalation_level
+            if session.escalation_level in ("High", "Imminent")
+            else session.risk_label
+        )
+        alerts.append({
+            "id":              f"session:{session.id}",
+            "session_id":      session.id,
+            "source":          "high_risk_session",
+            "user":            {"id": user.id, "name": user.full_name, "email": user.email},
+            "level":           level,
+            "risk_label":      session.risk_label,
+            "escalation":      session.escalation_level,
+            "message": (
+                f"High-risk session detected "
+                f"(label={session.risk_label}, escalation={session.escalation_level}, "
+                f"confidence={session.risk_confidence:.0%}). Review session {session.id}."
+            ),
+            "is_acknowledged": False,
+            "created_at":      session.created_at.isoformat(),
+        })
+
+    alerts.sort(key=lambda item: item["created_at"], reverse=True)
+    return alerts[:50]
+
 
 @router.patch("/alerts/{alert_id}/acknowledge")
 async def acknowledge_alert(
@@ -147,10 +207,42 @@ async def acknowledge_alert(
     current_user: User = Depends(require_role("admin", "therapist")),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(select(Alert).where(Alert.id == alert_id))
-    alert  = result.scalar_one_or_none()
-    if not alert:
-        raise HTTPException(status_code=404, detail="Alert not found")
+    # High-risk sessions without an Alert row use a synthetic session:<id>.
+    # Acknowledging one materialises a real acknowledged Alert so it does
+    # not reappear as an unacknowledged synthetic alert.
+    if alert_id.startswith("session:"):
+        session_id = alert_id.removeprefix("session:")
+        session = (await db.execute(
+            select(DBSession).where(DBSession.id == session_id)
+        )).scalar_one_or_none()
+        if not session:
+            raise HTTPException(status_code=404, detail="Alert not found")
+        alert = (await db.execute(
+            select(Alert).where(Alert.session_id == session.id)
+        )).scalar_one_or_none()
+        if not alert:
+            level = (
+                session.escalation_level
+                if session.escalation_level in ("High", "Imminent")
+                else session.risk_label
+            )
+            alert = Alert(
+                user_id=session.user_id,
+                session_id=session.id,
+                level=level,
+                message=(
+                    f"High-risk session detected "
+                    f"(label={session.risk_label}, escalation={session.escalation_level}, "
+                    f"confidence={session.risk_confidence:.0%}). Review session {session.id}."
+                ),
+            )
+            db.add(alert)
+            await db.flush()
+    else:
+        result = await db.execute(select(Alert).where(Alert.id == alert_id))
+        alert  = result.scalar_one_or_none()
+        if not alert:
+            raise HTTPException(status_code=404, detail="Alert not found")
     alert.is_acknowledged = True
     alert.acknowledged_by = current_user.id
     await log_event_async(
