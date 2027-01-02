@@ -364,3 +364,260 @@ a:hover { color: var(--c10); }
    ================================================================ */
 
 .divider { height: 1px; background: var(--border-1); }
+/* ================================================================
+   UNIFORM BUTTON SYSTEM
+   Every button uses the same shape, border, type, states and motion.
+   Colour only changes by purpose: primary, secondary, danger, active.
+   ================================================================ */
+:root {
+  --btn-height: 40px;
+  --btn-height-sm: 34px;
+  --btn-height-lg: 48px;
+  --btn-radius: 10px;
+  --btn-border: 1px solid var(--ribbon);
+  --btn-shadow: 0 2px 8px rgba(70, 41, 17, 0.14);
+  --btn-shadow-hover: 0 5px 14px rgba(70, 41, 17, 0.2);
+}
+
+body .btn,
+body .conv-new-btn,
+body .dash-nav-item,
+body .sidebar-tab,
+body .shap-toggle,
+body .starter-chip,
+body .intake-chip,
+body .password-toggle,
+body .modal-close,
+body .conv-delete,
+body .audio-pill-remove,
+body .audio-play-btn,
+body .send-btn {
+  min-height: var(--btn-height);
+  border: var(--btn-border);
+  border-radius: var(--btn-radius);
+  font-family: var(--font-body);
+  font-size: var(--f-sm);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.1px;
+  box-shadow: var(--btn-shadow);
+  transition: background-color var(--t-fast) var(--ease),
+              border-color var(--t-fast) var(--ease),
+              color var(--t-fast) var(--ease),
+              box-shadow var(--t-fast) var(--ease),
+              transform var(--t-fast) var(--ease),
+              opacity var(--t-fast) var(--ease);
+}
+
+body .btn {
+  height: var(--btn-height);
+  padding: 0 18px;
+}
+body .btn-sm {
+  height: var(--btn-height-sm);
+  min-height: var(--btn-height-sm);
+  padding: 0 14px;
+  font-size: var(--f-xs);
+  border-radius: var(--btn-radius);
+}
+body .btn-lg {
+  height: var(--btn-height-lg);
+  min-height: var(--btn-height-lg);
+  padding: 0 24px;
+  font-size: var(--f-md);
+  border-radius: var(--btn-radius);
+}
+
+/* Primary: dark espresso with cream text */
+body .btn-primary,
+body .conv-new-btn,
+body .send-btn,
+body .audio-play-btn,
+body .intake-chip.selected,
+body .dash-nav-item.active,
+body .sidebar-tab.active,
+body .shap-toggle.active {
+  background: var(--ribbon);
+  border-color: var(--ribbon);
+  color: var(--c01);
+}
+body .btn-primary:hover:not(:disabled),
+body .conv-new-btn:hover,
+body .send-btn:hover:not(:disabled),
+body .audio-play-btn:hover:not(:disabled),
+body .intake-chip.selected:hover,
+body .dash-nav-item.active:hover,
+body .sidebar-tab.active:hover,
+body .shap-toggle.active:hover {
+  background: #5a3618;
+  border-color: #5a3618;
+  color: #ffffff;
+  box-shadow: var(--btn-shadow-hover);
+  transform: translateY(-1px);
+}
+
+/* Secondary/ghost/navigation: cream with dark espresso border and text */
+body .btn-secondary,
+body .btn-ghost,
+body .dash-nav-item,
+body .sidebar-tab,
+body .shap-toggle,
+body .starter-chip,
+body .intake-chip,
+body .password-toggle,
+body .modal-close,
+body .conv-delete,
+body .audio-pill-remove {
+  background: var(--c01);
+  border-color: var(--ribbon);
+  color: var(--ribbon);
+}
+body .btn-secondary:hover:not(:disabled),
+body .btn-ghost:hover:not(:disabled),
+body .dash-nav-item:hover,
+body .sidebar-tab:hover,
+body .shap-toggle:hover,
+body .starter-chip:hover,
+body .intake-chip:hover,
+body .password-toggle:hover,
+body .modal-close:hover,
+body .conv-delete:hover,
+body .audio-pill-remove:hover {
+  background: var(--c03);
+  border-color: var(--ribbon);
+  color: var(--ribbon);
+  box-shadow: var(--btn-shadow-hover);
+  transform: translateY(-1px);
+  text-decoration: none;
+}
+
+/* Danger keeps the same geometry; only its semantic colour differs */
+body .btn-danger {
+  background: var(--c01);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+body .btn-danger:hover:not(:disabled) {
+  background: var(--danger-dim);
+  border-color: var(--danger);
+  color: var(--danger);
+  box-shadow: var(--btn-shadow-hover);
+  transform: translateY(-1px);
+}
+
+/* Buttons sitting on dark ribbons/sidebars invert for contrast */
+body .chat-header .btn-secondary,
+body .dash-header .btn-secondary,
+body .cal-header .btn-secondary,
+body .sidebar .btn-ghost,
+body .dash-sidebar .btn-danger,
+body .modal-footer .btn-secondary {
+  background: transparent;
+  border-color: rgba(255, 248, 240, 0.55);
+  color: var(--c01);
+}
+body .chat-header .btn-secondary:hover:not(:disabled),
+body .dash-header .btn-secondary:hover:not(:disabled),
+body .cal-header .btn-secondary:hover:not(:disabled),
+body .sidebar .btn-ghost:hover:not(:disabled),
+body .dash-sidebar .btn-danger:hover:not(:disabled),
+body .modal-footer .btn-secondary:hover:not(:disabled) {
+  background: rgba(255, 248, 240, 0.14);
+  border-color: var(--c01);
+  color: #ffffff;
+}
+body .modal-footer .btn-primary,
+body .intake-nav .btn-primary {
+  background: var(--c01);
+  border-color: var(--c01);
+  color: var(--ribbon);
+}
+body .modal-footer .btn-primary:hover:not(:disabled),
+body .intake-nav .btn-primary:hover:not(:disabled) {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: var(--ribbon);
+}
+body .modal-footer .btn-danger {
+  background: transparent;
+  border-color: rgba(255, 180, 162, 0.65);
+  color: #ffb4a2;
+}
+body .modal-footer .btn-danger:hover:not(:disabled) {
+  background: rgba(192, 56, 32, 0.22);
+  border-color: #ffb4a2;
+  color: #ffd2c7;
+}
+
+/* Navigation and selectable buttons fill their row consistently */
+body .dash-nav-item,
+body .conv-new-btn,
+body .shap-toggle {
+  width: 100%;
+  min-height: var(--btn-height);
+  padding: 0 14px;
+  justify-content: flex-start;
+}
+body .sidebar-tab {
+  min-height: var(--btn-height);
+  padding: 0 12px;
+  border-bottom: var(--btn-border);
+}
+body .starter-chip {
+  min-height: 44px;
+  padding: 10px 14px;
+  text-align: left;
+}
+body .intake-chip {
+  min-height: var(--btn-height-sm);
+  padding: 0 14px;
+}
+
+/* Icon-only buttons share one square size and radius */
+body .modal-close,
+body .conv-delete,
+body .audio-pill-remove,
+body .audio-play-btn,
+body .send-btn {
+  width: 38px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 38px;
+}
+body .password-toggle {
+  min-height: 32px;
+  padding: 0 10px;
+  transform: translateY(-50%);
+}
+body .password-toggle:hover { transform: translateY(calc(-50% - 1px)); }
+
+/* Identical interaction states everywhere */
+body button:focus-visible {
+  outline: 3px solid rgba(184, 132, 74, 0.45);
+  outline-offset: 2px;
+}
+body .btn:active:not(:disabled),
+body .conv-new-btn:active,
+body .dash-nav-item:active,
+body .sidebar-tab:active,
+body .shap-toggle:active,
+body .starter-chip:active,
+body .intake-chip:active,
+body .modal-close:active,
+body .audio-play-btn:active:not(:disabled),
+body .send-btn:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+  box-shadow: var(--btn-shadow);
+}
+body .btn:disabled,
+body .audio-play-btn:disabled,
+body .send-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
+  transform: none;
+  box-shadow: none;
+}

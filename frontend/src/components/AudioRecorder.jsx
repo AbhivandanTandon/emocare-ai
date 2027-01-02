@@ -67,26 +67,27 @@ export default function AudioRecorder({ onRecorded }) {
     <motion.button
       onClick={toggle}
       style={{
-        height:       34,
-        minWidth:     recording ? 64 : 34,
-        borderRadius: 17,
-        background:   recording ? 'rgba(200,64,32,0.08)' : 'var(--c02)',
-        border:       `1.5px solid ${recording ? 'rgba(200,64,32,0.3)' : 'var(--border-2)'}`,
-        color:        recording ? 'var(--r-high)' : 'var(--text-3)',
+        height:       38,
+        minWidth:     recording ? 72 : 52,
+        borderRadius: 10,
+        background:   recording ? 'rgba(192,56,32,0.1)' : 'var(--c01)',
+        border:       `1px solid ${recording ? 'var(--danger)' : 'var(--ribbon)'}`,
+        color:        recording ? 'var(--danger)' : 'var(--ribbon)',
         display:      'flex',
         alignItems:   'center',
         justifyContent: 'center',
         gap:          6,
-        padding:      '0 10px',
-        fontSize:     '0.75rem',
+        padding:      '0 14px',
+        fontSize:     '0.875rem',
         fontWeight:   600,
-        fontFamily:   'var(--font-mono)',
+        fontFamily:   'var(--font-body)',
         transition:   'all 0.15s',
         flexShrink:   0,
         cursor:       'pointer',
-        letterSpacing: '0.3px',
+        letterSpacing: '0.1px',
+        boxShadow:    '0 2px 8px rgba(70, 41, 17, 0.14)',
       }}
-      whileHover={{ scale: 1.03 }}
+      whileHover={{ y: -1 }}
       whileTap={{ scale: 0.97 }}
       title={recording ? `Stop recording (${secs}s)` : 'Record audio'}
     >
