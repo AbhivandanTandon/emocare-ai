@@ -98,6 +98,7 @@ export default function PrivacyModal({ onClose }) {
               className="input"
               type="text"
               placeholder="Type DELETE"
+              required
               value={confirmText}
               onChange={(e) => setConfirmText(e.target.value)}
             />

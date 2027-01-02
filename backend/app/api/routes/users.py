@@ -1,7 +1,7 @@
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator, model_validator
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,21 +16,43 @@ router = APIRouter(prefix="/users", tags=["users"])
 
 
 class IntakeFormIn(BaseModel):
-    age: Optional[str] = None
-    gender: Optional[str] = None
-    occupation: Optional[str] = None
+    age: str
+    gender: str
+    occupation: str
     emergency_contact: Optional[str] = None
-    primary_concerns: List[str] = []
-    describe_situation: Optional[str] = None
-    history_items: List[str] = []
+    primary_concerns: List[str]
+    describe_situation: str
+    history_items: List[str]
     previous_therapy: Optional[str] = None
     share_with_doctor: bool = True
     share_sessions: bool = True
     share_audio: bool = False
     share_risk_scores: bool = True
     consent_research: bool = False
-    consent_treatment: bool = False
+    consent_treatment: bool
+    consent_data: bool
     additional_notes: Optional[str] = None
+
+    @field_validator("age", "gender", "occupation", "describe_situation")
+    @classmethod
+    def required_text_not_blank(cls, value: str) -> str:
+        if not value or not value.strip():
+            raise ValueError("This field is required and cannot be empty.")
+        return value.strip()
+
+    @field_validator("primary_concerns", "history_items")
+    @classmethod
+    def required_list_not_empty(cls, value: List[str]) -> List[str]:
+        cleaned = [item.strip() for item in value if item and item.strip()]
+        if not cleaned:
+            raise ValueError("Select at least one option.")
+        return cleaned
+
+    @model_validator(mode="after")
+    def required_consents_accepted(self):
+        if not self.consent_treatment or not self.consent_data:
+            raise ValueError("Required consents must be accepted.")
+        return self
 
 
 @router.post("/intake")

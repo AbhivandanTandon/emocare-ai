@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from jose import JWTError
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -45,6 +45,13 @@ class RegisterIn(BaseModel):
     email: EmailStr
     password: str
     full_name: str
+
+    @field_validator("password", "full_name")
+    @classmethod
+    def required_text_not_blank(cls, value: str) -> str:
+        if not value or not value.strip():
+            raise ValueError("This field is required and cannot be empty.")
+        return value
 
 
 class TokenOut(BaseModel):
@@ -119,7 +126,7 @@ async def register(
     user = User(
         email=email,
         hashed_password=hash_password(body.password),
-        full_name=body.full_name,
+        full_name=body.full_name.strip(),
         role="user",
         is_active=True,
         consent_model=False,

@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -49,6 +49,13 @@ def _build_meeting_link() -> str:
 
 class AppointmentIn(BaseModel):
     scheduled_at: str
+
+    @field_validator("scheduled_at")
+    @classmethod
+    def scheduled_at_not_blank(cls, value: str) -> str:
+        if not value or not value.strip():
+            raise ValueError("Preferred date and time is required.")
+        return value.strip()
     notes: Optional[str] = ""
     doctor_id: Optional[str] = None
 

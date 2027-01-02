@@ -50,14 +50,57 @@ export default function IntakeForm() {
     ...f, [k]: f[k].includes(v) ? f[k].filter((x) => x !== v) : [...f[k], v],
   }));
 
-  const submit = async () => {
-    if (!form.consent_treatment || !form.consent_data) {
+  const validateStep = (stepIndex) => {
+    if (stepIndex === 0) {
+      const age = Number(form.age);
+      if (!String(form.age).trim() || !Number.isInteger(age) || age < 1 || age > 120) {
+        toast.error('Please enter a valid age');
+        return false;
+      }
+      if (!form.gender.trim()) { toast.error('Please select your gender'); return false; }
+      if (!form.occupation.trim()) { toast.error('Please enter your occupation'); return false; }
+    }
+    if (stepIndex === 1) {
+      if (form.primary_concerns.length === 0) {
+        toast.error('Please select at least one concern');
+        return false;
+      }
+      if (!form.describe_situation.trim()) {
+        toast.error('Please describe your situation');
+        return false;
+      }
+    }
+    if (stepIndex === 2 && form.history_items.length === 0) {
+      toast.error('Please select at least one mental health history option');
+      return false;
+    }
+    if (stepIndex === 4 && (!form.consent_treatment || !form.consent_data)) {
       toast.error('Please accept the required consents');
-      return;
+      return false;
+    }
+    return true;
+  };
+
+  const goNext = () => {
+    if (validateStep(step)) setStep((s) => s + 1);
+  };
+
+  const submit = async () => {
+    for (let i = 0; i < STEPS.length; i += 1) {
+      if (!validateStep(i)) {
+        setStep(i);
+        return;
+      }
     }
     setLoading(true);
     try {
-      await API.post('/users/intake', form);
+      await API.post('/users/intake', {
+        ...form,
+        age: String(form.age).trim(),
+        gender: form.gender.trim(),
+        occupation: form.occupation.trim(),
+        describe_situation: form.describe_situation.trim(),
+      });
       if (user) login({ ...user, intake_completed: true });
       toast.success('Intake form submitted!');
       navigate('/chat');
@@ -119,13 +162,13 @@ export default function IntakeForm() {
                   <p className="intake-step-desc">Basic information to personalize your experience</p>
                   <div className="intake-row">
                     <div className="intake-field">
-                      <label className="input-label">Age</label>
-                      <input className="input" type="number" placeholder="Your age"
+                      <label className="input-label">Age *</label>
+                      <input className="input" type="number" placeholder="Your age" required min="1" max="120"
                         value={form.age} onChange={(e) => set('age', e.target.value)} />
                     </div>
                     <div className="intake-field">
-                      <label className="input-label">Gender</label>
-                      <select className="input intake-select" value={form.gender}
+                      <label className="input-label">Gender *</label>
+                      <select className="input intake-select" required value={form.gender}
                         onChange={(e) => set('gender', e.target.value)}>
                         <option value="">Select...</option>
                         <option>Male</option>
@@ -136,8 +179,8 @@ export default function IntakeForm() {
                     </div>
                   </div>
                   <div className="intake-field">
-                    <label className="input-label">Occupation</label>
-                    <input className="input" type="text" placeholder="Your occupation"
+                    <label className="input-label">Occupation *</label>
+                    <input className="input" type="text" placeholder="Your occupation" required
                       value={form.occupation} onChange={(e) => set('occupation', e.target.value)} />
                   </div>
                   <div className="intake-field">
@@ -152,7 +195,7 @@ export default function IntakeForm() {
               {step === 1 && (
                 <div className="intake-fields">
                   <h2 className="intake-step-title">Your Concerns</h2>
-                  <p className="intake-step-desc">Select everything that applies</p>
+                  <p className="intake-step-desc">Select at least one concern *</p>
                   <div className="intake-chips">
                     {CONCERNS.map((c) => (
                       <button key={c} type="button"
@@ -163,8 +206,8 @@ export default function IntakeForm() {
                     ))}
                   </div>
                   <div className="intake-field" style={{ marginTop: 20 }}>
-                    <label className="input-label">Describe your situation</label>
-                    <textarea className="input intake-textarea" rows={5}
+                    <label className="input-label">Describe your situation *</label>
+                    <textarea className="input intake-textarea" rows={5} required
                       placeholder="Share as much or as little as you're comfortable with..."
                       value={form.describe_situation}
                       onChange={(e) => set('describe_situation', e.target.value)} />
@@ -176,7 +219,7 @@ export default function IntakeForm() {
               {step === 2 && (
                 <div className="intake-fields">
                   <h2 className="intake-step-title">Mental Health History</h2>
-                  <p className="intake-step-desc">Select all that apply — helps your doctor</p>
+                  <p className="intake-step-desc">Select at least one option * — helps your doctor</p>
                   <div className="intake-checkboxes">
                     {HISTORY_OPTIONS.map((h) => (
                       <label key={h} className="intake-checkbox-item">
@@ -246,7 +289,7 @@ export default function IntakeForm() {
                     },
                   ].map((item) => (
                     <label key={item.k} className="intake-consent-block">
-                      <input type="checkbox" style={{ accentColor: 'var(--c06)', flexShrink: 0, marginTop: 3 }}
+                      <input type="checkbox" required={item.required} style={{ accentColor: 'var(--c06)', flexShrink: 0, marginTop: 3 }}
                         checked={form[item.k]}
                         onChange={(e) => set(item.k, e.target.checked)} />
                       <div>
@@ -279,7 +322,7 @@ export default function IntakeForm() {
           </button>
           <span className="intake-nav-step">{step + 1} / {STEPS.length}</span>
           {step < STEPS.length - 1
-            ? <button className="btn btn-primary" onClick={() => setStep((s) => s + 1)}>Next</button>
+            ? <button className="btn btn-primary" onClick={goNext}>Next</button>
             : <button className="btn btn-primary" onClick={submit} disabled={loading}>
                 {loading ? <span className="dots"><span/><span/><span/></span> : 'Submit'}
               </button>

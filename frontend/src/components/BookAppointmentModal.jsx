@@ -77,8 +77,8 @@ export default function BookAppointmentModal({ onClose }) {
           </div>
 
           <div className="modal-field">
-            <label className="input-label">Preferred Date & Time</label>
-            <input className="input" type="datetime-local"
+            <label className="input-label">Preferred Date & Time *</label>
+            <input className="input" type="datetime-local" required
               value={datetime}
               onChange={(e) => setDatetime(e.target.value)}
               min={new Date().toISOString().slice(0, 16)}
@@ -100,7 +100,7 @@ export default function BookAppointmentModal({ onClose }) {
 
         <div className="modal-footer">
           <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary" onClick={submit} disabled={loading}>
+          <button className="btn btn-primary" onClick={submit} disabled={loading || !datetime}>
             {loading
               ? <span className="dots"><span/><span/><span/></span>
               : 'Request Appointment'}

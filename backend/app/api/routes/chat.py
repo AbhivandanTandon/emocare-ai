@@ -52,6 +52,9 @@ async def send_message(
                 headers={"Retry-After": "5"},
             )
 
+    if not text.strip() and audio is None:
+        raise HTTPException(status_code=400, detail="Message cannot be empty.")
+
     if len(text) > settings.MAX_TEXT_LENGTH:
         raise HTTPException(
             status_code=413,

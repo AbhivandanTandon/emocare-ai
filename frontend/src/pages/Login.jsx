@@ -17,10 +17,14 @@ export default function Login() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!email.trim() || !password.trim()) {
+      toast.error('Email and password are required');
+      return;
+    }
     setLoading(true);
     try {
       const form = new FormData();
-      form.append('username', email);
+      form.append('username', email.trim());
       form.append('password', password);
       const { data } = await API.post('/auth/login', form);
       login({ email, role: data.role, user_id: data.user_id, full_name: data.full_name });
@@ -65,7 +69,7 @@ export default function Login() {
 
           <form className="auth-form" onSubmit={handleSubmit}>
             <div className="auth-field">
-              <label className="input-label">Email</label>
+              <label className="input-label">Email *</label>
               <input
                 className="input"
                 type="email"
@@ -78,7 +82,7 @@ export default function Login() {
             </div>
 
             <div className="auth-field">
-              <label className="input-label" htmlFor="login-password">Password</label>
+              <label className="input-label" htmlFor="login-password">Password *</label>
               <div className="password-field">
                 <input
                   id="login-password"

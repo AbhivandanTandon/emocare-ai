@@ -17,11 +17,16 @@ export default function Register() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!form.full_name.trim() || !form.email.trim() || !form.password.trim()) {
+      toast.error('Full name, email and password are required');
+      return;
+    }
     if (!consent) { toast.error('Please accept the research consent'); return; }
     setLoading(true);
     try {
-      const { data } = await API.post('/auth/register', form);
-      login({ email: form.email, role: data.role, user_id: data.user_id, full_name: data.full_name, intake_completed: false });
+      const payload = { ...form, full_name: form.full_name.trim(), email: form.email.trim() };
+      const { data } = await API.post('/auth/register', payload);
+      login({ email: payload.email, role: data.role, user_id: data.user_id, full_name: data.full_name, intake_completed: false });
       toast.success('Account created! Please complete your intake form.');
       navigate('/intake');
     } catch (err) {
@@ -65,7 +70,7 @@ export default function Register() {
               { key: 'password',  label: 'Password',     type: 'password', placeholder: '••••••••••'        },
             ].map((f) => (
               <div className="auth-field" key={f.key}>
-                <label className="input-label" htmlFor={`register-${f.key}`}>{f.label}</label>
+                <label className="input-label" htmlFor={`register-${f.key}`}>{f.label} *</label>
                 {f.key === 'password' ? (
                   <div className="password-field">
                     <input
@@ -107,6 +112,7 @@ export default function Register() {
               <input
                 type="checkbox"
                 checked={consent}
+                required
                 onChange={(e) => setConsent(e.target.checked)}
               />
               <span className="auth-consent-text">
