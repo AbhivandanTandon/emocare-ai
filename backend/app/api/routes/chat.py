@@ -15,6 +15,7 @@ from app.core.security import decrypt_message
 from app.db.engine import get_db
 from app.db.models import Message, Session as DBSession, User
 from app.services.chat_service import process_message
+from app.services.chat_titles import make_chat_title
 from app.services.storage import delete_audio, load_audio, store_audio
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -131,6 +132,20 @@ async def send_message(
                     "confidence": 0.8,
                 }
                 transcript = None
+
+        logger.info(
+            "Audio chat processed: bytes=%d content_type=%s transcript_chars=%d",
+            len(audio_bytes),
+            audio_mime_type,
+            len(transcript or ""),
+        )
+        typed_text_present = bool(text.strip() and text != "[Audio message]")
+        if not typed_text_present and transcript in (None, "", "[No speech detected]"):
+            logger.warning("Audio transcription produced no usable transcript")
+            raise HTTPException(
+                status_code=422,
+                detail="I couldn't transcribe that audio message. Please try again, or type your message.",
+            )
 
         try:
             audio_object_key, encrypted_audio = await store_audio(
@@ -312,16 +327,31 @@ async def list_sessions(
     for s in sessions:
         first_msg = first_by_session.get(s.id)
         preview = ""
+        first_content = ""
+        first_has_audio = False
         if first_msg:
+            first_has_audio = bool(first_msg.has_audio)
             try:
-                decrypted = decrypt_message(first_msg.encrypted_content, current_user.id)
-                preview = decrypted[:60] + ("..." if len(decrypted) > 60 else "")
+                first_content = decrypt_message(first_msg.encrypted_content, current_user.id)
+                preview = first_content[:60] + ("..." if len(first_content) > 60 else "")
             except Exception:
                 preview = "Conversation"
 
+        # Prefer the stored title; derive one for older chats from the first
+        # user message (which is the transcript for audio-only chats).
+        title = None
+        if getattr(s, "title_encrypted", None):
+            try:
+                title = decrypt_message(s.title_encrypted, current_user.id)
+            except Exception:
+                title = None
+        if not title:
+            title = make_chat_title(first_content, has_audio=first_has_audio)
+
         session_list.append({
             "id":               s.id,
-            "preview":          preview or "New conversation",
+            "title":            title,
+            "preview":          preview or title,
             "risk_label":       s.risk_label,
             "escalation_level": s.escalation_level,
             "created_at":       s.created_at.isoformat(),
@@ -355,8 +385,28 @@ async def get_history(
         .order_by(Message.created_at)
     )).scalars().all()
 
+    title = None
+    if getattr(session, "title_encrypted", None):
+        try:
+            title = decrypt_message(session.title_encrypted, current_user.id)
+        except Exception:
+            title = None
+    if not title:
+        first_user = next((m for m in messages if m.role == "user"), None)
+        first_content = ""
+        if first_user:
+            try:
+                first_content = decrypt_message(first_user.encrypted_content, current_user.id)
+            except Exception:
+                first_content = ""
+        title = make_chat_title(
+            first_content,
+            has_audio=bool(first_user and first_user.has_audio),
+        )
+
     return {
         "session_id":       session_id,
+        "title":            title,
         "risk_label":       session.risk_label,
         "escalation_level": session.escalation_level,
         "created_at":       session.created_at.isoformat(),

@@ -110,7 +110,12 @@ export default function ConversationList({ onSelectSession, onNewChat }) {
                       ×
                     </button>
                   </div>
-                  <p className="conv-preview">{session.preview}</p>
+                  <p className="conv-title" title={session.title || session.preview}>
+                    {session.title || session.preview || 'New conversation'}
+                  </p>
+                  {session.preview && session.preview !== session.title && (
+                    <p className="conv-subtitle">{session.preview}</p>
+                  )}
                   <div className="conv-meta">
                     <span className="conv-count">{session.message_count} messages</span>
                     {session.is_escalated && (

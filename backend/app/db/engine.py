@@ -67,3 +67,9 @@ async def init_db():
                 "audio_mime_type VARCHAR(100)"
             )
         )
+        await conn.execute(
+            text(
+                "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS "
+                "title_encrypted TEXT"
+            )
+        )

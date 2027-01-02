@@ -159,7 +159,8 @@
   color: var(--danger);
 }
 
-.conv-preview {
+.conv-preview,
+.conv-title {
   font-size: var(--f-sm);
   color: rgba(255,255,255,0.85);
   line-height: 1.4;
@@ -169,9 +170,24 @@
   margin-bottom: 4px;
 }
 
-.conv-item.active .conv-preview {
+.conv-title {
+  font-weight: 600;
+}
+
+.conv-subtitle {
+  font-size: var(--f-xs);
+  color: rgba(255,255,255,0.55);
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 4px;
+}
+
+.conv-item.active .conv-preview,
+.conv-item.active .conv-title {
   color: var(--c05);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .conv-meta { display: flex; align-items: center; gap: 7px; }

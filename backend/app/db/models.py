@@ -59,6 +59,8 @@ class Session(Base):
     id: Mapped[str]       = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str]  = mapped_column(ForeignKey("users.id"), index=True)
     created_at: Mapped[datetime]      = mapped_column(DateTime(timezone=True), default=_now)
+    # Derived from the first user message/transcript; encrypted like messages.
+    title_encrypted: Mapped[str]      = mapped_column(Text, nullable=True)
     escalation_level: Mapped[str]     = mapped_column(String(20), default="Low")
     risk_label: Mapped[str]           = mapped_column(String(30), default="Neutral")
     risk_confidence: Mapped[float]    = mapped_column(Float, default=0.0)

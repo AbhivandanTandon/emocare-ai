@@ -64,6 +64,13 @@ async def lifespan(_: FastAPI):
                 from app.ml.rag import load_rag
                 load_models()
                 load_rag()
+                try:
+                    from app.ml.audio_inference import get_asr
+                    get_asr()
+                except Exception:
+                    logger.exception(
+                        "Whisper ASR failed to load; audio transcription is unavailable until this is fixed."
+                    )
                 logger.info("EmoCare AI ML models fully loaded and ready.")
             except Exception as e:
                 logger.error("Failed to load ML models: %s", e)

@@ -4,6 +4,7 @@ export const useChatStore = create((set) => ({
   // Current session
   messages: [],
   sessionId: null,
+  currentTitle: null,
   currentRisk: 'Low',
   isAnalyzing: false,
 
@@ -24,20 +25,23 @@ export const useChatStore = create((set) => ({
 
   setAnalyzing: (v) => set({ isAnalyzing: v }),
   setSessionId: (id) => set({ sessionId: id, activeSessionId: id }),
+  setCurrentTitle: (title) => set({ currentTitle: title || null }),
   setRisk: (level) => set({ currentRisk: level }),
 
   // Start a brand new chat
   newChat: () => set({
     messages: [],
     sessionId: null,
+    currentTitle: null,
     activeSessionId: null,
     currentRisk: 'Low',
     isAnalyzing: false,
   }),
 
   // Load a session's messages into the current view
-  loadSession: (sessionId, messages, riskLabel) => set({
+  loadSession: (sessionId, messages, riskLabel, title = null) => set({
     sessionId,
+    currentTitle: title || null,
     activeSessionId: sessionId,
     currentRisk: riskLabel || 'Low',
     isAnalyzing: false,

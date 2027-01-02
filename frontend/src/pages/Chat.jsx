@@ -32,7 +32,8 @@ export default function Chat() {
 
   const {
     messages, addMessage, updateMessage, isAnalyzing, setAnalyzing,
-    setRisk, sessionId, setSessionId, newChat, loadSession, setSessions,
+    setRisk, sessionId, setSessionId, currentTitle, setCurrentTitle,
+    newChat, loadSession, setSessions,
   } = useChatStore();
   const user = useAuthStore((s) => s.user);
 
@@ -59,7 +60,7 @@ export default function Chat() {
     setHistoryLoading(true);
     try {
       const { data } = await API.get(`/chat/history/${session.id}`);
-      loadSession(session.id, data.messages, data.risk_label);
+      loadSession(session.id, data.messages, data.risk_label, data.title || session.title);
       setShowShap(false);
       setShapData(null);
     } catch {
@@ -108,12 +109,21 @@ export default function Chat() {
       const escalation = data.fusion?.clinical?.escalation_level || 'Low';
       setRisk(escalation);
       if (data.session_id) setSessionId(data.session_id);
+      if (data.title) setCurrentTitle(data.title);
 
       // Swap the temp id for the real DB message_id so AudioPlayer can call
-      // GET /api/chat/audio/{message_id} with the correct UUID.
-      if (data.message_id) {
-        updateMessage(tempId, { id: data.message_id });
-      }
+      // GET /api/chat/audio/{message_id} with the correct UUID. For audio-only
+      // messages, also show the transcript Whisper produced.
+      const transcriptText =
+        userText === '[Audio message]' &&
+        data.transcript &&
+        data.transcript !== '[No speech detected]'
+          ? data.transcript
+          : null;
+      updateMessage(tempId, {
+        id: data.message_id || tempId,
+        content: transcriptText || userText,
+      });
 
       setShapData(null);
       setShowShap(false);
@@ -187,8 +197,8 @@ export default function Chat() {
         {/* Header */}
         <header className="chat-header">
           <div className="chat-header-left">
-            <div className="chat-header-title">
-              {sessionId ? 'Conversation' : 'New conversation'}
+            <div className="chat-header-title" title={currentTitle || undefined}>
+              {currentTitle || (sessionId ? 'Conversation' : 'New conversation')}
             </div>
             <div className="chat-header-sub">
               {messages.length > 0

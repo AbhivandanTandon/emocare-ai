@@ -11,6 +11,7 @@ from app.core.groq import generate_response
 from app.core.security import decrypt_message, encrypt_message
 from app.db.models import Alert, Message, Session as DBSession, WebhookOutbox
 from app.ml.fusion import fuse
+from app.services.chat_titles import make_chat_title
 from app.services.escalation import process_pending_outbox, publish_alert
 
 
@@ -144,6 +145,19 @@ async def process_message(
 
     # ── Persist session + messages (+ durable Alert & Outbox) ──
     session = await get_or_create_session(db, user_id, existing_session_id)
+
+    # Title a new chat from its first message. For audio-only chats, `text`
+    # is already the Whisper transcript at this point.
+    chat_title = None
+    if getattr(session, "title_encrypted", None):
+        try:
+            chat_title = decrypt_message(session.title_encrypted, user_id)
+        except Exception:
+            chat_title = None
+    if not chat_title and not conversation_history:
+        chat_title = make_chat_title(text, has_audio=msg_has_audio)
+        session.title_encrypted = encrypt_message(chat_title, user_id)
+
     session.escalation_level = fusion["clinical"]["escalation_level"]
     session.risk_label       = fusion["label"]
     session.risk_confidence  = fusion["confidence"]
@@ -227,6 +241,7 @@ async def process_message(
         "shap":            shap_data,
         "kb_docs":         kb_docs,
         "session_id":      session.id,
+        "title":           chat_title,
         "message_id":      user_msg.id,
         "transcript":      transcript,
         "used_groq":       used_groq,
