@@ -84,3 +84,18 @@
 .shap-bar-item { display: flex; flex-direction: column; align-items: center; gap: 3px; flex: 1; }
 .shap-bar-fill { width: 100%; min-height: 2px; border-radius: 2px 2px 0 0; }
 .shap-bar-label { font-size: 0.575rem; font-family: var(--font-mono); color: var(--text-5); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; text-align: center; }
+
+/* Dark espresso ribbons */
+.shap-root {
+  background: var(--ribbon);
+  border-top-color: var(--ribbon);
+}
+.shap-title { color: var(--c01); }
+.shap-sub,
+.shap-legend-item,
+.shap-bar-label { color: rgba(255, 248, 240, 0.76); }
+.shap-token {
+  background: rgba(255, 248, 240, 0.1);
+  border-color: rgba(255, 248, 240, 0.22);
+  color: var(--c01);
+}

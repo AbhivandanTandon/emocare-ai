@@ -212,3 +212,19 @@
   color: var(--c08);
   text-decoration: underline;
 }
+
+/* Dark espresso ribbons */
+.auth-root { background: var(--ribbon); }
+.auth-card::before {
+  height: 14px;
+  background: var(--ribbon);
+}
+.auth-card::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 14px;
+  background: var(--ribbon);
+}

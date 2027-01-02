@@ -342,3 +342,10 @@
 }
 
 .sidebar-actions { display: flex; gap: 6px; }
+
+/* Dark espresso ribbons */
+.sidebar {
+  background: var(--ribbon);
+  border-right-color: var(--ribbon);
+}
+.sidebar-footer { background: var(--ribbon); }

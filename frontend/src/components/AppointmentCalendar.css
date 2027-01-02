@@ -118,3 +118,26 @@
 .cal-appt-user  { font-size: var(--f-sm); font-weight: 600; color: var(--text-1); }
 .cal-appt-time  { font-size: var(--f-xs); color: var(--text-4); font-family: var(--font-mono); margin-top: 2px; }
 .cal-appt-notes { font-size: var(--f-xs); color: var(--text-5); margin-top: 4px; font-style: italic; }
+
+/* Dark espresso ribbons */
+.cal-header,
+.cal-days-header,
+.cal-detail {
+  background: var(--ribbon);
+  border-color: var(--ribbon);
+}
+.cal-title,
+.cal-detail-title,
+.cal-appt-user { color: var(--c01); }
+.cal-day-name,
+.cal-appt-time,
+.cal-appt-notes { color: rgba(255, 248, 240, 0.78); }
+.cal-header .btn-secondary {
+  background: rgba(255, 248, 240, 0.12);
+  border-color: rgba(255, 248, 240, 0.3);
+  color: var(--c01);
+}
+.cal-appt-item {
+  background: rgba(255, 248, 240, 0.1);
+  border-color: rgba(255, 248, 240, 0.2);
+}

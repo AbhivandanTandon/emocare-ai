@@ -309,3 +309,26 @@
 }
 
 .intake-nav-step { font-size: var(--f-xs); color: var(--text-5); font-family: var(--font-mono); }
+
+/* Dark espresso ribbons */
+.intake-root { background: var(--ribbon); }
+.intake-card::before {
+  height: 14px;
+  background: var(--ribbon);
+}
+.intake-card::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 14px;
+  background: var(--ribbon);
+}
+.intake-nav {
+  background: var(--ribbon);
+  border: 1px solid rgba(255, 248, 240, 0.16);
+  border-radius: var(--r-3);
+  padding: 12px 16px;
+}
+.intake-nav-step { color: rgba(255, 248, 240, 0.78); }

@@ -373,3 +373,18 @@
 .appt-notes { font-size: 0.75rem; color: var(--text-4); margin-top: 3px; font-style: italic; }
 .appt-doctor { min-width: 180px; }
 .appt-actions { display: flex; gap: 6px; flex-shrink: 0; }
+
+/* Dark espresso ribbons */
+.dash-sidebar,
+.dash-header,
+.dash-table thead {
+  background: var(--ribbon);
+  border-color: var(--ribbon);
+}
+.dash-sidebar-footer { background: var(--ribbon); }
+.dash-title { color: var(--c01); }
+.dash-header .badge {
+  background: rgba(255, 248, 240, 0.12);
+  border-color: rgba(255, 248, 240, 0.28);
+  color: var(--c01);
+}

@@ -58,6 +58,7 @@
   --border-a: rgba(184,132,74,0.3);   /* accent border */
   --border-a2: rgba(184,132,74,0.5);  /* strong accent */
   --border-card: #462911;             /* dark espresso card border */
+  --ribbon: #462911;                  /* dark espresso top/bottom ribbons */
 
   /* Risk */
   --risk-low:      #4A7C3F;
