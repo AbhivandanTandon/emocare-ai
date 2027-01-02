@@ -70,7 +70,7 @@ export default function AudioRecorder({ onRecorded }) {
         height:       38,
         minWidth:     recording ? 72 : 52,
         borderRadius: 10,
-        background:   recording ? 'rgba(192,56,32,0.1)' : 'var(--c01)',
+        background:   'var(--btn-bg)',
         border:       `1px solid ${recording ? 'var(--danger)' : 'var(--ribbon)'}`,
         color:        recording ? 'var(--danger)' : 'var(--ribbon)',
         display:      'flex',
