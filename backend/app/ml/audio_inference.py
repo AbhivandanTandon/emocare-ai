@@ -24,7 +24,17 @@ def get_asr():
     with _asr_lock:
         if _asr_model is None:
             from faster_whisper import WhisperModel
-            _asr_model = WhisperModel("base", device="cpu", compute_type="int8")
+            download_root = None
+            hf_home = os.environ.get("HF_HOME")
+            if hf_home:
+                download_root = os.path.join(hf_home, "faster-whisper")
+                os.makedirs(download_root, exist_ok=True)
+            _asr_model = WhisperModel(
+                "base",
+                device="cpu",
+                compute_type="int8",
+                download_root=download_root,
+            )
     return _asr_model
 
 
@@ -64,7 +74,11 @@ def _decode_bytes_to_array(audio_bytes: bytes) -> np.ndarray:
         _safe_remove(tmp_in)
         _safe_remove(tmp_out)
 
+    if arr.size == 0:
+        raise ValueError("Audio is silent")
     arr, _ = librosa.effects.trim(arr, top_db=25)
+    if arr.size == 0:
+        raise ValueError("Audio is silent")
     arr = arr[:MAX_LEN].astype(np.float32)
     std = arr.std()
     if std < 1e-8:

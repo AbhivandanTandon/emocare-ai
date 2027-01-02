@@ -87,6 +87,7 @@ export default function Chat() {
       content:   userText,
       id:        tempId,
       has_audio: hasAudio,
+      local_audio_url: currentBlob ? URL.createObjectURL(currentBlob) : null,
     });
 
     setInput('');

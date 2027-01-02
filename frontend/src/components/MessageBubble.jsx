@@ -13,7 +13,7 @@ const RISK_BADGE = {
 // used_groq === false means the RAG fallback was used (Groq was unavailable)
 const FALLBACK_LABEL = '⚠️ AI fallback — Groq unavailable';
 
-function AudioPlayer({ messageId }) {
+function AudioPlayer({ messageId, localAudioUrl }) {
   const [audioUrl, setAudioUrl] = useState(null);
   const [loading, setLoading]   = useState(false);
   const [playing, setPlaying]   = useState(false);
@@ -31,6 +31,11 @@ function AudioPlayer({ messageId }) {
   }, []);
 
   const load = async () => {
+    if (localAudioUrl) {
+      if (!audioUrl) setAudioUrl(localAudioUrl);
+      return;
+    }
+    if (String(messageId).startsWith('temp-')) return;
     if (urlRef.current) return;
     setLoading(true);
     try {
@@ -190,7 +195,7 @@ export default function MessageBubble({ message, user }) {
 
           {/* Audio player — only for user messages with audio */}
           {hasAudio && (
-            <AudioPlayer messageId={message.id} />
+            <AudioPlayer messageId={message.id} localAudioUrl={message.local_audio_url} />
           )}
 
           {/* Transcript / text */}

@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import uuid
 from typing import Optional
 
@@ -17,6 +18,7 @@ from app.services.chat_service import process_message
 from app.services.storage import delete_audio, load_audio, store_audio
 
 router = APIRouter(prefix="/chat", tags=["chat"])
+logger = logging.getLogger("emocare.chat")
 
 ALLOWED_AUDIO_TYPES = {
     "audio/webm",
@@ -116,13 +118,32 @@ async def send_message(
                 audio_array, audio_result, transcript = await asyncio.to_thread(process_audio_bytes, audio_bytes)
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
+            except Exception:
+                # Do not fail the whole chat if Whisper/audio ML is unavailable
+                # on the free CPU Space. Continue with typed text or a clear
+                # placeholder and log the traceback for diagnosis.
+                logger.exception("Audio processing failed; continuing without transcript")
+                audio_array = None
+                audio_result = {
+                    "label": "Neutral",
+                    "index": 0,
+                    "probabilities": {"Neutral": 0.8, "Anxiety": 0.1, "Depression": 0.1},
+                    "confidence": 0.8,
+                }
+                transcript = None
 
-        audio_object_key, encrypted_audio = await store_audio(
-            current_user.id,
-            user_message_id,
-            audio_bytes,
-            content_type=audio_mime_type,
-        )
+        try:
+            audio_object_key, encrypted_audio = await store_audio(
+                current_user.id,
+                user_message_id,
+                audio_bytes,
+                content_type=audio_mime_type,
+            )
+        except Exception:
+            # A stale/invalid S3_BUCKET secret must not break chat. Continue
+            # without persisted audio and surface the cause in Space logs.
+            logger.exception("Audio storage failed; continuing without stored audio")
+            audio_object_key, encrypted_audio = None, None
 
         # Use transcript as text if no text was sent
         if not text.strip() or text == "[Audio message]":
@@ -146,10 +167,17 @@ async def send_message(
             audio_mime_type=audio_mime_type,
             user_message_id=user_message_id,
         )
-    except Exception:
-        # Avoid orphaned S3 objects if DB write or inference fails
+    except HTTPException:
         await delete_audio(audio_object_key)
         raise
+    except Exception as exc:
+        # Avoid orphaned S3 objects if DB write or inference fails.
+        logger.exception("Chat message processing failed")
+        await delete_audio(audio_object_key)
+        raise HTTPException(
+            status_code=500,
+            detail="Chat processing failed. Please check the backend logs and try again.",
+        ) from exc
 
     return result
 
