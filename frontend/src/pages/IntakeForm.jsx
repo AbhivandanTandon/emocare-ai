@@ -3,15 +3,16 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import API from '../api/client';
+import { useAuthStore } from '../store/authStore';
 import Logo from '../components/Logo';
 import './IntakeForm.css';
 
 const STEPS = [
-  { id: 'personal', title: 'Personal Details',     icon: '👤' },
-  { id: 'concerns', title: 'Your Concerns',         icon: '💬' },
-  { id: 'history',  title: 'Mental Health History', icon: '📋' },
-  { id: 'sharing',  title: 'Sharing Preferences',   icon: '🔒' },
-  { id: 'consent',  title: 'Consent & Agreement',   icon: '✅' },
+  { id: 'personal', title: 'Personal Details' },
+  { id: 'concerns', title: 'Your Concerns' },
+  { id: 'history',  title: 'Mental Health History' },
+  { id: 'sharing',  title: 'Sharing Preferences' },
+  { id: 'consent',  title: 'Consent & Agreement' },
 ];
 
 const CONCERNS = [
@@ -39,6 +40,7 @@ const DEFAULT_FORM = {
 
 export default function IntakeForm() {
   const navigate = useNavigate();
+  const { user, login } = useAuthStore();
   const [step, setStep]     = useState(0);
   const [loading, setLoading] = useState(false);
   const [form, setForm]     = useState(DEFAULT_FORM);
@@ -56,6 +58,7 @@ export default function IntakeForm() {
     setLoading(true);
     try {
       await API.post('/users/intake', form);
+      if (user) login({ ...user, intake_completed: true });
       toast.success('Intake form submitted!');
       navigate('/chat');
     } catch (err) {
@@ -93,7 +96,7 @@ export default function IntakeForm() {
               className={`intake-dot ${i === step ? 'active' : ''} ${i < step ? 'done' : ''}`}
               onClick={() => i < step && setStep(i)}>
               <div className="intake-dot-circle">
-                {i < step ? '✓' : s.icon}
+                {i < step ? '✓' : i + 1}
               </div>
               <span className="intake-dot-label">{s.title}</span>
             </div>
@@ -272,13 +275,13 @@ export default function IntakeForm() {
         {/* Navigation */}
         <div className="intake-nav">
           <button className="btn btn-secondary" onClick={() => setStep((s) => s - 1)} disabled={step === 0}>
-            ← Back
+            Back
           </button>
           <span className="intake-nav-step">{step + 1} / {STEPS.length}</span>
           {step < STEPS.length - 1
-            ? <button className="btn btn-primary" onClick={() => setStep((s) => s + 1)}>Next →</button>
+            ? <button className="btn btn-primary" onClick={() => setStep((s) => s + 1)}>Next</button>
             : <button className="btn btn-primary" onClick={submit} disabled={loading}>
-                {loading ? <span className="dots"><span/><span/><span/></span> : 'Submit →'}
+                {loading ? <span className="dots"><span/><span/><span/></span> : 'Submit'}
               </button>
           }
         </div>

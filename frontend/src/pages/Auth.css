@@ -184,3 +184,31 @@
   color: var(--risk-moderate);
   line-height: 1.5;
 }
+
+.password-field {
+  position: relative;
+}
+
+.password-input {
+  padding-right: 72px;
+}
+
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  border: 0;
+  background: transparent;
+  color: var(--c07);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--f-sm);
+  font-weight: 700;
+  padding: 6px 8px;
+}
+
+.password-toggle:hover {
+  color: var(--c08);
+  text-decoration: underline;
+}

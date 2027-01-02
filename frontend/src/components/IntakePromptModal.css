@@ -1,0 +1,59 @@
+.intake-prompt-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(20, 14, 10, 0.68);
+  backdrop-filter: blur(6px);
+}
+
+.intake-prompt-modal {
+  width: min(100%, 520px);
+  padding: 32px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--r-4);
+  background: var(--c00);
+  box-shadow: var(--shadow-lg);
+}
+
+.intake-prompt-eyebrow {
+  margin-bottom: 8px;
+  color: var(--c07);
+  font-family: var(--font-mono);
+  font-size: var(--f-sm);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.intake-prompt-modal h2 {
+  margin-bottom: 12px;
+  color: var(--text-1);
+  font-family: var(--font-display);
+  font-size: var(--f-2xl);
+  line-height: 1.2;
+}
+
+.intake-prompt-modal p {
+  color: var(--text-4);
+  line-height: 1.65;
+}
+
+.intake-prompt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 26px;
+}
+
+@media (max-width: 560px) {
+  .intake-prompt-modal {
+    padding: 24px;
+  }
+
+  .intake-prompt-actions .btn {
+    width: 100%;
+  }
+}

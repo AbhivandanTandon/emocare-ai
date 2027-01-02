@@ -10,6 +10,7 @@ import './Auth.css';
 export default function Register() {
   const [form, setForm] = useState({ full_name: '', email: '', password: '' });
   const [consent, setConsent] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const login = useAuthStore((s) => s.login);
   const navigate = useNavigate();
@@ -20,7 +21,7 @@ export default function Register() {
     setLoading(true);
     try {
       const { data } = await API.post('/auth/register', form);
-      login({ email: form.email, role: data.role, user_id: data.user_id, full_name: data.full_name });
+      login({ email: form.email, role: data.role, user_id: data.user_id, full_name: data.full_name, intake_completed: false });
       toast.success('Account created! Please complete your intake form.');
       navigate('/intake');
     } catch (err) {
@@ -64,15 +65,41 @@ export default function Register() {
               { key: 'password',  label: 'Password',     type: 'password', placeholder: '••••••••••'        },
             ].map((f) => (
               <div className="auth-field" key={f.key}>
-                <label className="input-label">{f.label}</label>
-                <input
-                  className="input"
-                  type={f.type}
-                  placeholder={f.placeholder}
-                  value={form[f.key]}
-                  onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
-                  required
-                />
+                <label className="input-label" htmlFor={`register-${f.key}`}>{f.label}</label>
+                {f.key === 'password' ? (
+                  <div className="password-field">
+                    <input
+                      id={`register-${f.key}`}
+                      className="input password-input"
+                      type={showPassword ? 'text' : 'password'}
+                      placeholder={f.placeholder}
+                      value={form[f.key]}
+                      onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+                      required
+                      autoComplete="new-password"
+                    />
+                    <button
+                      type="button"
+                      className="password-toggle"
+                      onClick={() => setShowPassword((visible) => !visible)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      aria-pressed={showPassword}
+                    >
+                      {showPassword ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
+                ) : (
+                  <input
+                    id={`register-${f.key}`}
+                    className="input"
+                    type={f.type}
+                    placeholder={f.placeholder}
+                    value={form[f.key]}
+                    onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+                    required
+                    autoComplete={f.key === 'email' ? 'email' : 'name'}
+                  />
+                )}
               </div>
             ))}
 

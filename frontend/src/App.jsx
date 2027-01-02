@@ -1,8 +1,9 @@
-import React, { Suspense, lazy, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import API from './api/client';
 import ErrorBoundary from './components/ErrorBoundary';
+import IntakePromptModal from './components/IntakePromptModal';
 import { useAuthStore } from './store/authStore';
 import Login from './pages/Login';
 import Register from './pages/Register';
@@ -37,6 +38,28 @@ function Guard({ children, roles }) {
   return children;
 }
 
+function IntakePromptGate() {
+  const { user } = useAuthStore();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [dismissedForUserId, setDismissedForUserId] = useState(null);
+
+  const shouldShow =
+    user?.role === 'user' &&
+    user.intake_completed === false &&
+    location.pathname !== '/intake' &&
+    dismissedForUserId !== user.user_id;
+
+  if (!shouldShow) return null;
+
+  return (
+    <IntakePromptModal
+      onComplete={() => navigate('/intake')}
+      onLater={() => setDismissedForUserId(user.user_id)}
+    />
+  );
+}
+
 export default function App() {
   const { user, login, clearUser } = useAuthStore();
 
@@ -55,7 +78,7 @@ export default function App() {
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [user?.user_id]);
 
   const defaultRoute = !user ? '/login'
     : user.role === 'admin'     ? '/admin'
@@ -78,6 +101,7 @@ export default function App() {
             },
           }}
         />
+        <IntakePromptGate />
         <Suspense fallback={<PageFallback />}>
           <Routes>
             {/* Public */}
