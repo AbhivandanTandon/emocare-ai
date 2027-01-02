@@ -25,7 +25,15 @@ function PageFallback() {
 
 function Guard({ children, roles }) {
   const { user } = useAuthStore();
+  const location = useLocation();
   if (!user) return <Navigate to="/login" replace />;
+  if (
+    user.role === 'user' &&
+    user.intake_completed === false &&
+    location.pathname !== '/intake'
+  ) {
+    return <Navigate to="/intake" replace />;
+  }
   if (roles && !roles.includes(user.role)) {
     return (
       <Navigate
@@ -44,20 +52,23 @@ function IntakePromptGate() {
   const { user } = useAuthStore();
   const location = useLocation();
   const navigate = useNavigate();
-  const [dismissedForUserId, setDismissedForUserId] = useState(null);
 
-  const shouldShow =
+  const intakeRequired =
     user?.role === 'user' &&
     user.intake_completed === false &&
-    location.pathname !== '/intake' &&
-    dismissedForUserId !== user.user_id;
+    location.pathname !== '/intake';
 
-  if (!shouldShow) return null;
+  useEffect(() => {
+    if (intakeRequired) {
+      navigate('/intake', { replace: true });
+    }
+  }, [intakeRequired, navigate]);
+
+  if (!intakeRequired) return null;
 
   return (
     <IntakePromptModal
-      onComplete={() => navigate('/intake')}
-      onLater={() => setDismissedForUserId(user.user_id)}
+      onComplete={() => navigate('/intake', { replace: true })}
     />
   );
 }
