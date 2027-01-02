@@ -5,7 +5,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from jose import JWTError
 from pydantic import BaseModel, EmailStr
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import log_event
@@ -109,12 +109,15 @@ async def register(
     response: Response,
     db: AsyncSession = Depends(get_db),
 ):
-    exists = await db.execute(select(User).where(User.email == body.email))
+    email = str(body.email).strip().lower()
+    exists = await db.execute(
+        select(User).where(func.lower(User.email) == email)
+    )
     if exists.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Email already registered")
 
     user = User(
-        email=body.email,
+        email=email,
         hashed_password=hash_password(body.password),
         full_name=body.full_name,
         role="user",
@@ -146,7 +149,10 @@ async def login(
     form: OAuth2PasswordRequestForm = Depends(),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(select(User).where(User.email == form.username))
+    email = form.username.strip().lower()
+    result = await db.execute(
+        select(User).where(func.lower(User.email) == email)
+    )
     user   = result.scalar_one_or_none()
     if not user or not verify_password(form.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Invalid email or password")
