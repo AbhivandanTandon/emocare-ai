@@ -24,8 +24,10 @@ class Settings(BaseSettings):
     MAIL_USERNAME: str = ""
     MAIL_PASSWORD: str = ""
     MAIL_FROM:     str = ""
+    MAIL_FROM_NAME: str = "EmoCare AI"
     MAIL_SERVER:   str = "smtp.gmail.com"
     MAIL_PORT:     int = 587
+    BREVO_API_KEY: str = ""
     FRONTEND_URL:  str = "http://localhost:3000"
 
     ENVIRONMENT: str = "development"

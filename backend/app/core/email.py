@@ -3,6 +3,7 @@ import logging
 import ssl
 import certifi
 import aiosmtplib
+import httpx
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
@@ -11,7 +12,53 @@ from app.core.config import settings
 logger = logging.getLogger("emocare.email")
 
 
+async def _send_email_brevo(to: str, subject: str, html_body: str) -> bool:
+    """Send through Brevo's HTTPS API, avoiding blocked SMTP ports."""
+    sender_email = settings.MAIL_FROM or settings.MAIL_USERNAME
+    if not sender_email:
+        logger.warning("Brevo sender not configured — skipping send to %s", to)
+        return False
+
+    payload = {
+        "sender": {
+            "email": sender_email,
+            "name": settings.MAIL_FROM_NAME or "EmoCare AI",
+        },
+        "to": [{"email": to}],
+        "subject": subject,
+        "htmlContent": html_body,
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            response = await client.post(
+                "https://api.brevo.com/v3/smtp/email",
+                headers={
+                    "api-key": settings.BREVO_API_KEY,
+                    "accept": "application/json",
+                    "content-type": "application/json",
+                },
+                json=payload,
+            )
+        if response.status_code in (200, 201):
+            logger.info("Email sent via Brevo → %s | %s", to, subject)
+            return True
+        logger.error(
+            "Brevo email failed → %s: HTTP %s %s",
+            to,
+            response.status_code,
+            response.text[:500],
+        )
+        return False
+    except Exception as e:
+        logger.error("Brevo email failed → %s: %s", to, e)
+        return False
+
+
 async def send_email(to: str, subject: str, html_body: str) -> bool:
+    if settings.BREVO_API_KEY:
+        return await _send_email_brevo(to, subject, html_body)
+
     if not settings.MAIL_USERNAME or not settings.MAIL_PASSWORD:
         logger.warning("Email not configured — skipping send to %s", to)
         return False
@@ -33,6 +80,7 @@ async def send_email(to: str, subject: str, html_body: str) -> bool:
             password=settings.MAIL_PASSWORD,
             start_tls=True,
             tls_context=tls_context,
+            timeout=15,
         )
         logger.info("Email sent → %s | %s", to, subject)
         return True
