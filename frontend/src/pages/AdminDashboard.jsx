@@ -38,41 +38,70 @@ export default function AdminDashboard() {
   const [auditLogs, setAuditLogs] = useState([]);
   const [loading, setLoading]   = useState(true);
 
+  const [loadedTabs, setLoadedTabs] = useState({});
+
   useEffect(() => {
-    fetchAll();
+    fetchTab('Overview');
     const base = import.meta.env.VITE_API_URL || '/api';
-    const es = new EventSource(`${base}/admin/alerts/stream`, { withCredentials: true });
-    es.addEventListener('crisis_alert', (evt) => {
-      try {
-        const alert = JSON.parse(evt.data);
-        setAlerts((prev) => [alert, ...prev]);
-        toast.error(`${alert.level} risk alert detected`, { duration: 8000 });
-      } catch {
-        // ignore malformed event payload
-      }
-    });
-    return () => es.close();
+    let es;
+    const timer = setTimeout(() => {
+      es = new EventSource(`${base}/admin/alerts/stream`, { withCredentials: true });
+      es.addEventListener('crisis_alert', (evt) => {
+        try {
+          const alert = JSON.parse(evt.data);
+          setAlerts((prev) => [alert, ...prev]);
+          toast.error(`${alert.level} risk alert detected`, { duration: 8000 });
+        } catch {
+          // ignore malformed event payload
+        }
+      });
+      es.onerror = () => es.close();
+    }, 1500);
+    return () => {
+      clearTimeout(timer);
+      es?.close();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const fetchAll = async () => {
+  const fetchTab = async (tabId, force = false) => {
+    if (!force && loadedTabs[tabId]) return;
     setLoading(true);
     try {
-      const [s, u, a, ap, d, logs] = await Promise.all([
-        API.get('/admin/stats'),
-        API.get('/admin/users'),
-        API.get('/admin/alerts'),
-        API.get('/appointments/all'),
-        API.get('/appointments/doctors'),
-        API.get('/admin/audit-logs'),
-      ]);
-      setStats(s.data);
-      setUsers(u.data);
-      setAlerts(a.data);
-      setAppts(ap.data);
-      setDoctors(d.data);
-      setAuditLogs(logs.data);
+      if (tabId === 'Overview' || tabId === 'Alerts') {
+        const requests = [API.get('/admin/alerts')];
+        if (tabId === 'Overview') requests.unshift(API.get('/admin/stats'));
+        const results = await Promise.all(requests);
+        if (tabId === 'Overview') {
+          setStats(results[0].data);
+          setAlerts(results[1].data);
+        } else {
+          setAlerts(results[0].data);
+        }
+      } else if (tabId === 'Users') {
+        const { data } = await API.get('/admin/users');
+        setUsers(data);
+      } else if (tabId === 'Appointments' || tabId === 'Calendar') {
+        const [ap, d] = await Promise.all([
+          API.get('/appointments/all'),
+          API.get('/appointments/doctors'),
+        ]);
+        setAppts(ap.data);
+        setDoctors(d.data);
+      } else if (tabId === 'Audit') {
+        const { data } = await API.get('/admin/audit-logs');
+        setAuditLogs(data);
+      }
+      setLoadedTabs((prev) => ({ ...prev, [tabId]: true }));
     } catch { toast.error('Failed to load dashboard'); }
     finally  { setLoading(false); }
+  };
+
+  const fetchAll = () => fetchTab(tab, true);
+
+  const handleTabChange = (tabId) => {
+    setTab(tabId);
+    fetchTab(tabId);
   };
 
   const updateRole = async (userId, role) => {
@@ -126,7 +155,7 @@ export default function AdminDashboard() {
             <button
               key={t.id}
               className={`dash-nav-item ${tab === t.id ? 'active' : ''}`}
-              onClick={() => setTab(t.id)}
+              onClick={() => handleTabChange(t.id)}
             >
               <span className="dash-nav-icon">{t.icon}</span>
               {t.label}

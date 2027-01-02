@@ -26,7 +26,7 @@ function timeAgo(dateStr) {
 
 export default function ConversationList({ onSelectSession, onNewChat }) {
   const {
-    sessions, sessionsLoading,
+    sessions, sessionsLoaded, sessionsLoading,
     setSessions, setSessionsLoading,
     activeSessionId, deleteSessionFromList,
   } = useChatStore();
@@ -44,8 +44,8 @@ export default function ConversationList({ onSelectSession, onNewChat }) {
   }, [setSessions, setSessionsLoading]);
 
   useEffect(() => {
-    fetchSessions();
-  }, [fetchSessions]);
+    if (!sessionsLoaded) fetchSessions();
+  }, [fetchSessions, sessionsLoaded]);
 
   const handleDelete = async (e, sessionId) => {
     e.stopPropagation();

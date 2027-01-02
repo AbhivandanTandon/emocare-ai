@@ -3,6 +3,7 @@ import uuid
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel
 from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -148,6 +149,41 @@ async def send_message(
         raise
 
     return result
+
+
+class ShapIn(BaseModel):
+    text: str
+
+
+@router.post("/shap")
+async def explain_text(
+    body: ShapIn,
+    current_user: User = Depends(get_current_user),
+):
+    """Calculate token saliency only when the user opens the SHAP panel."""
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Text cannot be empty.")
+    if len(text) > settings.MAX_TEXT_LENGTH:
+        raise HTTPException(status_code=413, detail="Message is too long.")
+
+    if settings.ML_SERVICE_URL:
+        import httpx
+        base = settings.ML_SERVICE_URL.rstrip("/")
+        headers = {"X-ML-API-Key": settings.ML_SERVICE_API_KEY} if settings.ML_SERVICE_API_KEY else {}
+        try:
+            async with httpx.AsyncClient(timeout=settings.ML_SERVICE_TIMEOUT_SECONDS) as client:
+                resp = await client.post(f"{base}/v1/shap/text", json={"text": text}, headers=headers)
+                resp.raise_for_status()
+                return resp.json()
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail="ML explainability service unavailable.") from exc
+
+    from app.ml.model_loader import models_ready
+    if not models_ready():
+        raise HTTPException(status_code=503, detail="ML models are still loading.")
+    from app.ml.shap_engine import compute_text_shap
+    return await asyncio.to_thread(compute_text_shap, text)
 
 
 # ── Serve audio — decrypt from S3 or DB ────────────────────────

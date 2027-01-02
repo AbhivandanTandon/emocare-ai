@@ -123,18 +123,15 @@ async def process_message(
 
     # ── Fuse both modalities + XAI + RAG ───────────────────────
     fusion = fuse(text_result, audio_result, text)
+    # SHAP is intentionally lazy: it requires a second RoBERTa
+    # forward/backward pass, so the frontend requests it only when the
+    # explainability panel is opened.
+    shap_data = None
     if use_remote_ml:
-        shap_data, kb_docs = await asyncio.gather(
-            _ml_post("/v1/shap/text", {"text": text}),
-            _ml_post("/v1/rag/query", {"query": text, "top_k": 3}),
-        )
+        kb_docs = await _ml_post("/v1/rag/query", {"query": text, "top_k": 3})
     else:
         from app.ml.rag import query_kb
-        from app.ml.shap_engine import compute_text_shap
-        shap_data, kb_docs = await asyncio.gather(
-            asyncio.to_thread(compute_text_shap, text),
-            asyncio.to_thread(query_kb, text, 3),
-        )
+        kb_docs = await asyncio.to_thread(query_kb, text, 3)
 
     # ── Generate response with AsyncGroq + RAG fallback ────────
     response_text, used_groq = await generate_response(

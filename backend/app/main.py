@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 import threading
 import uuid
 from contextlib import asynccontextmanager
@@ -137,15 +138,22 @@ def create_app() -> FastAPI:
     async def health():
         return {"status": "ok", "service": "emocare-ai"}
 
+    _readyz_cache = {"db_ok": False, "checked_at": 0.0}
+
     @app.get("/api/readyz")
     async def readyz():
-        db_ok = False
-        try:
-            async with engine.connect() as conn:
-                await conn.execute(text("SELECT 1"))
-            db_ok = True
-        except Exception as e:
-            logger.error("Readiness DB check failed: %s", e)
+        # Avoid a Neon round-trip on every readiness probe.
+        if time.monotonic() - _readyz_cache["checked_at"] < 15:
+            db_ok = _readyz_cache["db_ok"]
+        else:
+            db_ok = False
+            try:
+                async with engine.connect() as conn:
+                    await conn.execute(text("SELECT 1"))
+                db_ok = True
+            except Exception as e:
+                logger.error("Readiness DB check failed: %s", e)
+            _readyz_cache.update(db_ok=db_ok, checked_at=time.monotonic())
 
         if settings.ML_SERVICE_URL:
             ml_ok = True

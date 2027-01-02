@@ -62,23 +62,42 @@ function IntakePromptGate() {
 
 export default function App() {
   const { user, login, clearUser } = useAuthStore();
+  const [sessionChecked, setSessionChecked] = useState(!user);
 
-  // Verify HttpOnly session cookie on initial mount when a cached user profile exists
+  // Wake the free backend while the user is on the login/register page.
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      API.get('/health', { timeout: 15000 }).catch(() => {});
+    }
+  }, [user]);
+
+  // Verify HttpOnly session cookie before rendering protected pages. This
+  // prevents a stale cached admin profile from firing dashboard requests
+  // after a failed/expired login.
+  useEffect(() => {
+    if (!user) {
+      setSessionChecked(true);
+      return;
+    }
     let active = true;
-    API.get('/auth/me')
+    setSessionChecked(false);
+    API.get('/auth/me', { timeout: 15000 })
       .then(({ data }) => {
         if (active) login(data);
       })
-      .catch((err) => {
-        if (active && err.response?.status === 401) clearUser();
+      .catch(() => {
+        if (active) clearUser();
+      })
+      .finally(() => {
+        if (active) setSessionChecked(true);
       });
     return () => {
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.user_id]);
+
+  if (!sessionChecked) return <PageFallback />;
 
   const defaultRoute = !user ? '/login'
     : user.role === 'admin'     ? '/admin'

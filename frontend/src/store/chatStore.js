@@ -9,6 +9,7 @@ export const useChatStore = create((set) => ({
 
   // All sessions (history)
   sessions: [],
+  sessionsLoaded: false,
   sessionsLoading: false,
   activeSessionId: null,
 
@@ -53,7 +54,7 @@ export const useChatStore = create((set) => ({
   }),
 
   // Sessions list
-  setSessions: (sessions) => set({ sessions }),
+  setSessions: (sessions) => set({ sessions, sessionsLoaded: true }),
   setSessionsLoading: (v) => set({ sessionsLoading: v }),
 
   deleteSessionFromList: (sessionId) => set((s) => ({

@@ -22,15 +22,18 @@ async def get_stats(
     _: User = Depends(require_role("admin")),
     db: AsyncSession = Depends(get_db),
 ):
-    total_users      = (await db.execute(select(func.count()).where(User.role == "user"))).scalar() or 0
-    total_therapists = (await db.execute(select(func.count()).where(User.role == "therapist"))).scalar() or 0
-    total_sessions   = (await db.execute(select(func.count(DBSession.id)))).scalar() or 0
-    unacked_alerts   = (await db.execute(select(func.count()).where(Alert.is_acknowledged == False))).scalar() or 0
-    pending_appts    = (await db.execute(select(func.count()).where(Appointment.status == "pending"))).scalar() or 0
-    high_risk        = (await db.execute(
+    row = (await db.execute(select(
+        select(func.count()).where(User.role == "user").scalar_subquery().label("total_users"),
+        select(func.count()).where(User.role == "therapist").scalar_subquery().label("total_therapists"),
+        select(func.count(DBSession.id)).scalar_subquery().label("total_sessions"),
+        select(func.count()).where(Alert.is_acknowledged == False).scalar_subquery().label("unacked_alerts"),
+        select(func.count()).where(Appointment.status == "pending").scalar_subquery().label("pending_appts"),
         select(func.count()).select_from(DBSession)
-        .where(DBSession.risk_label.in_(["Anxiety", "Depression"]))
-    )).scalar() or 0
+            .where(DBSession.risk_label.in_(["Anxiety", "Depression"]))
+            .scalar_subquery().label("high_risk"),
+    ))).one()
+    total_users, total_therapists, total_sessions = row.total_users or 0, row.total_therapists or 0, row.total_sessions or 0
+    unacked_alerts, pending_appts, high_risk = row.unacked_alerts or 0, row.pending_appts or 0, row.high_risk or 0
 
     return {
         "total_users":           total_users,

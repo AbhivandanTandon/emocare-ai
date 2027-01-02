@@ -23,6 +23,8 @@ export default function Chat() {
   const [input, setInput]             = useState('');
   const [audioBlob, setAudioBlob]     = useState(null);
   const [showShap, setShowShap]       = useState(false);
+  const [shapData, setShapData]       = useState(null);
+  const [shapLoading, setShapLoading] = useState(false);
   const [showBooking, setShowBooking] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const textareaRef = useRef(null);
@@ -48,6 +50,7 @@ export default function Chat() {
   const handleNewChat = () => {
     newChat();
     setShowShap(false);
+    setShapData(null);
     setInput('');
   };
 
@@ -58,6 +61,7 @@ export default function Chat() {
       const { data } = await API.get(`/chat/history/${session.id}`);
       loadSession(session.id, data.messages, data.risk_label);
       setShowShap(false);
+      setShapData(null);
     } catch {
       toast.error('Failed to load conversation');
     } finally {
@@ -110,18 +114,22 @@ export default function Chat() {
         updateMessage(tempId, { id: data.message_id });
       }
 
+      setShapData(null);
+      setShowShap(false);
       addMessage({
         role:      'assistant',
         content:   data.response,
         id:        Date.now() + 1,
         fusion:    data.fusion,
-        shap:      data.shap,
         escalation,
         used_groq: data.used_groq,   // undefined → true from backend
       });
 
-      const { data: sessions } = await API.get('/chat/sessions');
-      setSessions(sessions);
+      // Only refresh the session list when this message created a session.
+      if (!sessionId && data.session_id) {
+        const { data: sessions } = await API.get('/chat/sessions');
+        setSessions(sessions);
+      }
 
       if (escalation === 'High' || escalation === 'Imminent') {
         toast.error(`${escalation} risk — therapist alerted`, { duration: 8000 });
@@ -141,14 +149,34 @@ export default function Chat() {
     }
   };
 
-  const lastAiMsg = [...messages].reverse().find((m) => m.role === 'assistant' && m.shap);
+  const lastAiMsg = [...messages].reverse().find((m) => m.role === 'assistant');
+  const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user');
+
+  const handleToggleShap = async () => {
+    if (showShap) {
+      setShowShap(false);
+      return;
+    }
+    setShowShap(true);
+    if (shapData || !lastUserMsg?.content) return;
+    setShapLoading(true);
+    try {
+      const { data } = await API.post('/chat/shap', { text: lastUserMsg.content });
+      setShapData(data);
+    } catch {
+      toast.error('Failed to load explainability analysis');
+      setShowShap(false);
+    } finally {
+      setShapLoading(false);
+    }
+  };
 
   return (
     <div className="chat-root">
       <Sidebar
-        onShowShap={() => setShowShap((v) => !v)}
+        onShowShap={handleToggleShap}
         showShap={showShap}
-        hasShap={!!lastAiMsg?.shap}
+        hasShap={!!lastAiMsg && !!lastUserMsg}
         onNewChat={handleNewChat}
         onLoadSession={handleLoadSession}
       />
@@ -252,7 +280,7 @@ export default function Chat() {
 
         {/* SHAP */}
         <AnimatePresence>
-          {showShap && lastAiMsg?.shap && (
+          {showShap && (shapLoading || shapData) && (
             <motion.div
               className="shap-panel"
               initial={{ height: 0, opacity: 0 }}
@@ -260,7 +288,11 @@ export default function Chat() {
               exit={{ height: 0, opacity: 0 }}
               transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
             >
-              <ShapHeatmap data={lastAiMsg.shap} />
+              {shapLoading ? (
+                <div className="chat-history-loading"><div className="dots"><span/><span/><span/></div><p>Analysing tokens...</p></div>
+              ) : (
+                <ShapHeatmap data={shapData} />
+              )}
             </motion.div>
           )}
         </AnimatePresence>
