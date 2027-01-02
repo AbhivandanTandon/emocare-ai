@@ -28,8 +28,14 @@ def _allowed_origins() -> list[str]:
         "http://127.0.0.1:3000",
         "https://localhost:3000",
     ]
-    if settings.FRONTEND_ORIGIN:
-        origins.append(settings.FRONTEND_ORIGIN.rstrip("/"))
+    # Accept one or more comma-separated frontend origins. FRONTEND_URL is
+    # included as a fallback so a correct URL there still works if
+    # FRONTEND_ORIGIN was left blank or mistyped in deployment settings.
+    for configured in (settings.FRONTEND_ORIGIN, settings.FRONTEND_URL):
+        for origin in configured.split(","):
+            origin = origin.strip().rstrip("/")
+            if origin and origin not in origins:
+                origins.append(origin)
     return origins
 
 

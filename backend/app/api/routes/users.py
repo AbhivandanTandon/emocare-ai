@@ -147,6 +147,22 @@ async def export_my_data(
     }
 
 
+@router.get("/me")
+async def get_my_account(current_user: User = Depends(get_current_user)):
+    """Return the signed-in user's profile.
+
+    The frontend normally uses /api/auth/me, but supporting GET here too
+    prevents a confusing 405 when /api/users/me is opened directly.
+    """
+    return {
+        "user_id": current_user.id,
+        "email": current_user.email,
+        "full_name": current_user.full_name,
+        "role": current_user.role,
+        "intake_completed": current_user.intake_completed,
+    }
+
+
 @router.delete("/me")
 async def delete_my_account(
     response: Response,
