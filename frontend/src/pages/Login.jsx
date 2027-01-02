@@ -111,7 +111,7 @@ export default function Login() {
                 {loading ? (
                   <span className="dots"><span /><span /><span /></span>
                 ) : (
-                  'Continue →'
+                  'Log in'
                 )}
               </button>
             </div>

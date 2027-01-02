@@ -123,7 +123,7 @@ export default function Register() {
               {loading ? (
                 <span className="dots"><span /><span /><span /></span>
               ) : (
-                'Create account →'
+                'Sign up'
               )}
             </button>
           </form>
