@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     DB_POOL_SIZE: int = 10
     DB_MAX_OVERFLOW: int = 20
     ADMIN_NOTIFICATION_EMAIL: str = ""
+    ADMIN_EMAIL: str = ""
+    ADMIN_PASSWORD: str = ""
+    ADMIN_FULL_NAME: str = "EmoCare Admin"
     COOKIE_SECURE: bool = False
     COOKIE_SAMESITE: str = "lax"
     FRONTEND_ORIGIN: str = ""

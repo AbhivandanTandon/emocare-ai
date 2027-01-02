@@ -13,6 +13,7 @@ from app.core.config import settings
 from app.core.rate_limit import rate_limit_middleware
 from app.core.security import validate_production_secrets
 from app.db.engine import engine, init_db
+from app.db.seed import ensure_default_admin
 from app.services.escalation import run_outbox_worker, run_redis_alert_listener
 
 logging.basicConfig(level=logging.INFO)
@@ -37,6 +38,7 @@ async def lifespan(_: FastAPI):
     validate_production_secrets()
     logger.info("Initializing database...")
     await init_db()
+    await ensure_default_admin()
 
     stop_event = asyncio.Event()
     bg_tasks = [
